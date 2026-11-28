@@ -42,6 +42,9 @@ DEFAULT_MAX_FEATURES = 5000
 BBox = tuple[float, float, float, float]
 
 _DATE_FIELDS = ("initialdate", "firedate", "FIREDATE", "fire_date")
+_ID_FIELDS = ("id", "OBJECTID")
+# `area` on the WFS, already in hectares; `area_ha` on the bulk files.
+_AREA_FIELDS = ("area", "area_ha", "AREA_HA", "AREA")
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +59,23 @@ class Perimeters:
     features: list[dict[str, Any]]
     fetched: int
     truncated: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PerimeterAttributes:
+    """What a perimeter says about itself, read from whichever field carries it.
+
+    The WFS layer and the bulk shapefiles name the same things differently
+    (``initialdate`` / ``FIREDATE``, ``area`` / ``AREA_HA``...). Every field
+    is ``None`` when the feature does not carry it or carries it unreadable.
+    """
+
+    id: str | None
+    fire_date: date | None
+    #: Burnt area in hectares, as EFFIS states it (not recomputed).
+    area_ha: float | None
+    country: str | None
+    province: str | None
 
 
 def perimeters_params(
@@ -91,6 +111,33 @@ def feature_date(feature: dict[str, Any]) -> date | None:
             except ValueError:
                 return None
     return None
+
+
+def perimeter_attributes(feature: dict[str, Any]) -> PerimeterAttributes:
+    """Identifier, start day, area, country and province of one perimeter.
+
+    The id is the feature's own, else the ``id`` or ``OBJECTID`` property.
+    The area arrives as a string on the WFS; an unreadable one is ``None``,
+    like an unreadable date. The geometry is not touched.
+    """
+    props = feature.get("properties") or {}
+    if not isinstance(props, dict):
+        props = {}
+    raw_id = _first(feature.get("id"), *(props.get(key) for key in _ID_FIELDS))
+    raw_area = _first(*(props.get(key) for key in _AREA_FIELDS))
+    area: float | None = None
+    if raw_area is not None:
+        try:
+            area = float(raw_area)
+        except (TypeError, ValueError):
+            area = None
+    return PerimeterAttributes(
+        id=None if raw_id is None else str(raw_id),
+        fire_date=feature_date(feature),
+        area_ha=area,
+        country=_text(props.get("country") or props.get("COUNTRY")),
+        province=_text(props.get("province") or props.get("PROVINCE")),
+    )
 
 
 def parse_perimeters(
@@ -147,6 +194,19 @@ async def fetch_perimeters(
     if response.status_code == 204:
         return Perimeters(features=[], fetched=0, truncated=False)
     return parse_perimeters(response.content, start=start, end=end, max_features=max_features)
+
+
+def _first(*values: Any) -> Any:
+    """The first truthy value, else the last one: an ``or`` chain."""
+    chosen: Any = None
+    for chosen in values:
+        if chosen:
+            break
+    return chosen
+
+
+def _text(value: Any) -> str | None:
+    return str(value) if value else None
 
 
 def _is_feature(feature: Any) -> bool:

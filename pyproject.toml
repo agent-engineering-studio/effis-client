@@ -1,6 +1,6 @@
 [project]
 name = "effis-client"
-version = "0.1.2"
+version = "0.2.0"
 description = "Client for the public EFFIS services: burnt-area perimeters and official FWI rasters"
 readme = "README.md"
 keywords = ["effis", "copernicus", "wildfire", "burnt area", "fire weather index", "fwi", "wfs", "wms", "mapserver"]
@@ -30,6 +30,11 @@ raster = [
     "numpy>=2.0",
     "rasterio>=1.4",
 ]
+bulk = [
+    "geopandas>=1.0",
+    "pyogrio>=0.10",
+    "shapely>=2.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/agent-engineering-studio/effis-client"
@@ -46,6 +51,9 @@ dev = [
     "pytest>=8.3",
     "numpy>=2.0",
     "rasterio>=1.4",
+    "geopandas>=1.0",
+    "pyogrio>=0.10",
+    "shapely>=2.0",
     "pytest-cov>=6.0",
     "ruff>=0.8",
 ]
@@ -73,7 +81,18 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 
 [[tool.mypy.overrides]]
-module = ["rasterio", "rasterio.*"]
+module = [
+    "rasterio",
+    "rasterio.*",
+    "geopandas",
+    "geopandas.*",
+    "pyogrio",
+    "pyogrio.*",
+    "shapely",
+    "shapely.*",
+    "limen",
+    "limen.*",
+]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

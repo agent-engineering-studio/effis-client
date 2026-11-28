@@ -15,6 +15,9 @@ what the EFFIS documentation says:
   not a calm day. :func:`sample_fwi` returns ``None`` for it;
 * the sea is zero on valid days too: a point on land reads its own pixel,
   and a single zero pixel stays a value;
+* the sea is zero in **every** component, while an FFMC of exactly zero
+  does not exist on land (it starts at 85 and never falls below a few
+  units): :func:`fwi_chain` uses it to tell the mask from a value;
 * errors come back as HTTP 200 with an XML exception report.
 
 Public, no credentials, CC BY 4.0. Sampling needs the ``raster`` extra
@@ -23,6 +26,7 @@ Public, no credentials, CC BY 4.0. Sampling needs the ``raster`` extra
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date
 from typing import TYPE_CHECKING, Literal
 
@@ -76,23 +80,52 @@ def sample_fwi(tiff: bytes, points: list[Point]) -> dict[Point, float] | None:
     """The pixel value under each point; ``None`` when the raster is all zeros.
 
     Points outside the raster, or on a non-finite pixel, are left out.
+
+    Raises :class:`EffisError` when the bytes do not open as a raster: a
+    body declared ``image/tiff`` but truncated passes :func:`check_tiff`
+    and only breaks here.
     """
     import numpy as np
+    from rasterio.errors import RasterioError
     from rasterio.io import MemoryFile
 
-    with MemoryFile(tiff) as mem, mem.open() as raster:
-        values = raster.read(1)
-        if not np.any(values):
-            return None
-        height, width = raster.height, raster.width
-        out: dict[Point, float] = {}
-        for lon, lat in points:
-            row, col = raster.index(lon, lat)
-            if 0 <= row < height and 0 <= col < width:
-                v = float(values[row, col])
-                if np.isfinite(v):
-                    out[(lon, lat)] = v
-        return out
+    try:
+        with MemoryFile(tiff) as mem, mem.open() as raster:
+            values = raster.read(1)
+            if not np.any(values):
+                return None
+            height, width = raster.height, raster.width
+            out: dict[Point, float] = {}
+            for lon, lat in points:
+                row, col = raster.index(lon, lat)
+                if 0 <= row < height and 0 <= col < width:
+                    v = float(values[row, col])
+                    if np.isfinite(v):
+                        out[(lon, lat)] = v
+            return out
+    except RasterioError as exc:
+        raise EffisError(f"EFFIS WMS returned an unreadable GeoTIFF: {exc}") from exc
+
+
+def fwi_chain(
+    samples: Mapping[Component, Mapping[Point, float] | None],
+) -> dict[Point, dict[Component, float]]:
+    """Per-component samples of one day, regrouped by point, without the sea.
+
+    ``samples`` maps each component to what :func:`sample_fwi` returned for
+    it; a ``None`` (no data that day) contributes nothing. A point is kept
+    only when its FFMC is above zero: EFFIS paints the sea as zero in every
+    component, so a coastal point falling on a sea pixel would read as a
+    full chain of zeros. A point whose FFMC was not sampled is dropped for
+    the same reason -- nothing says it is on land.
+    """
+    by_point: dict[Point, dict[Component, float]] = {}
+    for component, values in samples.items():
+        if values is None:
+            continue
+        for point, value in values.items():
+            by_point.setdefault(point, {})[component] = value
+    return {point: chain for point, chain in by_point.items() if chain.get("ffmc", 0.0) > 0.0}
 
 
 def check_tiff(content_type: str, body: bytes) -> bytes:

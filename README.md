@@ -85,6 +85,7 @@ so your analysis does not inherit them.
 ```bash
 pip install effis-client           # burnt-area perimeters
 pip install "effis-client[raster]" # + Fire Weather Index sampling (numpy, rasterio)
+pip install "effis-client[bulk]"   # + bulk shapefile archives (geopandas, pyogrio, shapely)
 ```
 
 With [uv](https://docs.astral.sh/uv/):
@@ -522,6 +523,8 @@ All names are importable from the package root.
 | `perimeters_params(bbox, *, layer, max_features)` | pure | Query parameters of the WFS `GetFeature` request |
 | `parse_perimeters(content, *, start, end, max_features)` | pure | Parse a response body; raises `EffisError` on non-GeoJSON |
 | `feature_date(feature)` | pure | The fire's start `date`, or `None` |
+| `perimeter_attributes(feature)` | pure | `PerimeterAttributes` of one feature, read from whichever field the WFS layer or a bulk file uses |
+| `PerimeterAttributes` | frozen dataclass | `id: str \| None`, `fire_date: date \| None`, `area_ha: float \| None`, `country: str \| None`, `province: str \| None` |
 | `WFS_URL`, `LAYER`, `DEFAULT_MAX_FEATURES` | constants | `…/gwis`, `"nrt.ba.poly"`, `5000` |
 
 ### Fire Weather Index
@@ -531,9 +534,20 @@ All names are importable from the package root.
 | `fetch_fwi(client, day, points, bbox, *, component="fwi", step=0.05, url=WMS_URL)` | `async` | `{(lon, lat): value}`, or `None` if EFFIS has no data for `day` |
 | `fwi_params(day, bbox, *, component, step)` | pure | Query parameters of the WMS `GetMap` request |
 | `check_tiff(content_type, body)` | pure | Return the body if it is a GeoTIFF, else raise `EffisError` |
-| `sample_fwi(tiff, points)` | pure | Sample the raster under each point; `None` if all zeros (needs `[raster]`) |
+| `sample_fwi(tiff, points)` | pure | Sample the raster under each point; `None` if all zeros; `EffisError` if the bytes are not a readable raster (needs `[raster]`) |
+| `fwi_chain(samples)` | pure | Regroup `{component: sample_fwi result}` of one day as `{(lon, lat): {component: value}}`, dropping sea pixels (FFMC of zero) |
 | `COMPONENTS`, `Component` | constants / type | `("fwi", "ffmc", "dmc", "dc", "isi", "bui")` and its `Literal` |
 | `WMS_URL` | constant | `…/effis` |
+
+### Bulk shapefile archives
+
+Needs the `bulk` extra.
+
+| Name | Kind | Description |
+|---|---|---|
+| `read_shapefile_zip(payload)` | pure | The features of a zipped EFFIS shapefile as GeoJSON dicts in EPSG:4326 |
+| `filter_features(features, *, bbox=None, start=None, end=None, date_fields=BULK_DATE_FIELDS)` | pure | Keep the features started in `[start, end]` that intersect `bbox`; undated features are dropped when a date bound is given |
+| `BULK_DATE_FIELDS` | constant | `("firedate", "date")` |
 
 ### Conventions
 

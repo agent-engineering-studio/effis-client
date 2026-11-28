@@ -18,6 +18,7 @@ nav = [
   { "API reference" = [
     { "Burnt-area perimeters" = "api/perimeters.md" },
     { "Fire Weather Index (WMS)" = "api/fwi.md" },
+    { "Bulk shapefile archives" = "api/bulk.md" },
     { "Errors" = "api/errors.md" },
   ] },
   { "Changelog" = "changelog.md" },
