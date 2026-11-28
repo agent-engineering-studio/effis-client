@@ -1,0 +1,155 @@
+# Known cases of the EFFIS services, with the answer we expect.
+#
+# Every case reads a real answer of the server, saved once under
+# tests/fixtures/ (the date each was saved is in the tests that use it), and
+# asks one question a method must answer. A method is a way of reading EFFIS:
+# `effis-client`, and `plain`, what a careful script does with the same bytes
+# and no knowledge of the traps (methods.py).
+#
+#   kind = "fwi"        the FWI at a point: a number in [min, max], or expect = "none"
+#                       (no data: a zero is a fail), or expect = "error"
+#   kind = "class"      the official danger class at a point: expect = "Low" ...
+#   kind = "window"     perimeters of an archive or an answer kept under a date window: expect = N
+#   kind = "year"       fires and hectares of a year in a municipality: fires, area_ha
+#   kind = "absent"     a year with no fire listed must be absent, not zero: year
+#   kind = "error"      an answer that is not data must raise: expect = true
+#
+# status = "confirmed": the answer is known from the EFFIS viewer or from the file itself.
+#
+# Data: EFFIS, Copernicus Emergency Management Service, CC BY 4.0.
+
+# --- The FWI raster: values, and the absence of values ---------------------------
+
+[[case]]
+id = "fwi-matera-2026-11-01"
+title = "The FWI at Matera on 1 November 2026"
+status = "confirmed"
+fixture = "fwi_2026-11-01.tif"
+source = "the EFFIS viewer on 2026-11-02, and the pixel of the GeoTIFF itself: 10.34"
+
+[[case.check]]
+kind = "fwi"
+point = [16.6, 40.6]
+min = 10.3
+max = 10.4
+
+[[case.check]]
+kind = "class"
+point = [16.6, 40.6]
+expect = "Low"
+
+[[case]]
+id = "fwi-beyond-the-forecast"
+title = "A day beyond the forecast: a raster of zeros"
+status = "confirmed"
+fixture = "fwi_no_data.tif"
+source = "the service answers 200 with zeros for a day it has no run for; the same for a day before 2024-05-31"
+
+[[case.check]]
+kind = "fwi"
+point = [16.6, 40.6]
+expect = "none"
+
+[[case]]
+id = "fwi-layer-not-defined"
+title = "The layer of the EFFIS documentation: an XML error served as 200"
+status = "confirmed"
+fixture = "layer_not_defined.xml"
+content_type = "text/xml"
+source = "ecmwf007.fwi, the layer of the example on the EFFIS page, answers LayerNotDefined"
+
+[[case.check]]
+kind = "fwi"
+point = [16.6, 40.6]
+expect = "error"
+
+[[case]]
+id = "fwi-truncated"
+title = "A GeoTIFF cut in transit, declared image/tiff"
+status = "confirmed"
+fixture = "fwi_2026-11-01.tif"
+truncate = 200
+source = "the header check passes; it breaks only on opening"
+
+[[case.check]]
+kind = "fwi"
+point = [16.6, 40.6]
+expect = "error"
+
+# --- Date windows: the column that changes name -----------------------------------
+
+[[case]]
+id = "wfs-nrt-window"
+title = "nrt.ba.poly as GeoJSON: three perimeters, 2012, 2021 and 2026"
+status = "confirmed"
+fixture = "perimeters.geojson"
+source = "the dates in the file: initialdate"
+
+[[case.check]]
+kind = "window"
+start = 2021-01-01
+end = 2021-12-31
+expect = 1
+
+[[case]]
+id = "shapezip-modis-window"
+title = "ms:modis.ba.poly as a shapefile: the date column is FIREDATE"
+status = "confirmed"
+fixture = "bulk_modis_ba_poly.zip"
+source = "the DBF of the archive: two fires in 2017, two in 2019"
+
+[[case.check]]
+kind = "window"
+start = 2017-01-01
+end = 2017-12-31
+expect = 2
+
+[[case]]
+id = "shapezip-nrt-window"
+title = "nrt.ba.poly as a shapefile: the date column is cut to initialdat"
+status = "confirmed"
+fixture = "bulk_nrt_ba_poly.zip"
+source = "the DBF of the archive: one fire each in 2012, 2013, 2017 and 2022"
+
+[[case.check]]
+kind = "window"
+start = 2013-01-01
+end = 2017-12-31
+expect = 2
+
+[[case]]
+id = "wfs-xml-200"
+title = "A WFS error served as 200"
+status = "confirmed"
+fixture = "layer_not_defined.xml"
+source = "MapServer reports errors as XML with status 200"
+
+[[case.check]]
+kind = "error"
+expect = true
+
+# --- A municipality over the years ------------------------------------------------
+
+[[case]]
+id = "matera-years"
+title = "The fires EFFIS assigns to Matera"
+status = "confirmed"
+fixture = "modis_ba_poly.geojson"
+municipality = "Matera"
+source = "ms:modis.ba.poly on 2026-11-28: COMMUNE, FIREDATE and AREA_HA of each row"
+
+[[case.check]]
+kind = "year"
+year = 2023
+fires = 1
+area_ha = 160.0
+
+[[case.check]]
+kind = "year"
+year = 2026
+fires = 2
+area_ha = 116.0
+
+[[case.check]]
+kind = "absent"
+year = 2021

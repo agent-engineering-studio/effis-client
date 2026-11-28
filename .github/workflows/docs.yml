@@ -27,6 +27,7 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --only-group docs
       - run: uv run --no-sync zensical build --strict --clean
+      - run: uv run --no-sync python tools/build_llms.py
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:

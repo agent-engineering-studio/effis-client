@@ -1,0 +1,30 @@
+{
+  "effis-client": {
+    "fwi-matera-2026-11-01 · the FWI at [16.6, 40.6] is in [10.3, 10.4]": "pass",
+    "fwi-matera-2026-11-01 · the danger class at [16.6, 40.6] is Low": "pass",
+    "fwi-beyond-the-forecast · the FWI at [16.6, 40.6] is none": "pass",
+    "fwi-layer-not-defined · the FWI at [16.6, 40.6] is error": "pass",
+    "fwi-truncated · the FWI at [16.6, 40.6] is error": "pass",
+    "wfs-nrt-window · 1 perimeters from 2021-01-01 to 2021-12-31": "pass",
+    "shapezip-modis-window · 2 perimeters from 2017-01-01 to 2017-12-31": "pass",
+    "shapezip-nrt-window · 2 perimeters from 2013-01-01 to 2017-12-31": "pass",
+    "wfs-xml-200 · an answer that is not data raises": "pass",
+    "matera-years · 2023: 1 fires, 160.0 ha": "pass",
+    "matera-years · 2026: 2 fires, 116.0 ha": "pass",
+    "matera-years · 2021 is absent, not zero": "pass"
+  },
+  "plain": {
+    "fwi-matera-2026-11-01 · the FWI at [16.6, 40.6] is in [10.3, 10.4]": "pass",
+    "fwi-matera-2026-11-01 · the danger class at [16.6, 40.6] is Low": "pass",
+    "fwi-beyond-the-forecast · the FWI at [16.6, 40.6] is none": "fail",
+    "fwi-layer-not-defined · the FWI at [16.6, 40.6] is error": "pass",
+    "fwi-truncated · the FWI at [16.6, 40.6] is error": "pass",
+    "wfs-nrt-window · 1 perimeters from 2021-01-01 to 2021-12-31": "fail",
+    "shapezip-modis-window · 2 perimeters from 2017-01-01 to 2017-12-31": "fail",
+    "shapezip-nrt-window · 2 perimeters from 2013-01-01 to 2017-12-31": "fail",
+    "wfs-xml-200 · an answer that is not data raises": "pass",
+    "matera-years · 2023: 1 fires, 160.0 ha": "pass",
+    "matera-years · 2026: 2 fires, 116.0 ha": "pass",
+    "matera-years · 2021 is absent, not zero": "fail"
+  }
+}

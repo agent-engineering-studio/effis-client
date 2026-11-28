@@ -9,21 +9,31 @@ from __future__ import annotations
 import asyncio
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 
 from effis_client import (
     DEFAULT_MAX_FEATURES,
+    EFFIS_WFS_URL,
+    LAND_COVER_FIELDS,
     LAYER,
+    MODIS_LAYER,
     WFS_URL,
     EffisError,
     PerimeterAttributes,
+    Perimeters,
+    YearTotal,
+    burnt_by_year,
     feature_date,
     fetch_perimeters,
+    fetch_where,
+    in_municipality,
     parse_perimeters,
     perimeter_attributes,
     perimeters_params,
+    where_params,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -181,7 +191,12 @@ def test_attributes_of_a_wfs_feature() -> None:
     """On the WFS the id is a property and the area a string of hectares."""
     first = parse_perimeters(BODY, start=date(2012, 1, 1), end=date(2012, 12, 31)).features[0]
     assert perimeter_attributes(first) == PerimeterAttributes(
-        id="384188", fire_date=date(2012, 6, 18), area_ha=160.0, country=None, province=None
+        id="384188",
+        fire_date=date(2012, 6, 18),
+        area_ha=160.0,
+        country=None,
+        province=None,
+        final_date=date(2012, 6, 18),
     )
 
 
@@ -238,3 +253,118 @@ def test_an_unreadable_date_leaves_the_other_attributes() -> None:
     attributes = perimeter_attributes({"id": "a", "properties": {"initialdate": "soon"}})
     assert attributes.fire_date is None
     assert attributes.id == "a"
+
+
+MODIS = (FIXTURES / "modis_ba_poly.geojson").read_bytes()
+FROM, TO = date(2000, 1, 1), date(2030, 1, 1)
+
+
+def modis_features() -> list[dict[str, Any]]:
+    """A real answer of `ms:modis.ba.poly` (2026-11-28): the five fires EFFIS
+    assigns to Matera, and one of Miglionico."""
+    return parse_perimeters(MODIS, start=FROM, end=TO).features
+
+
+def test_the_richer_layer_lives_at_effis_not_gwis() -> None:
+    assert EFFIS_WFS_URL.endswith("/effis")
+    assert MODIS_LAYER == "ms:modis.ba.poly"
+    params = perimeters_params(BBOX, layer=MODIS_LAYER)
+    assert params["typename"] == "ms:modis.ba.poly"
+
+
+def test_the_richer_layer_names_the_place_and_what_burnt() -> None:
+    fire = perimeter_attributes(modis_features()[1])
+    assert fire == PerimeterAttributes(
+        id="42420",
+        fire_date=date(2020, 8, 23),
+        area_ha=129.0,
+        country="IT",
+        province="Matera",
+        municipality="Matera",
+        final_date=date(2020, 8, 23),
+        last_update=date(2022, 1, 26),
+        land_cover=fire.land_cover,
+        natura2000_pct=0.0,
+    )
+    assert set(fire.land_cover) == set(LAND_COVER_FIELDS.values())
+    assert fire.land_cover["transitional"] == pytest.approx(49.23, abs=0.01)
+    assert sum(fire.land_cover.values()) == pytest.approx(100.0, abs=0.01)
+
+
+def test_the_poorer_layer_leaves_those_attributes_empty() -> None:
+    fire = perimeter_attributes(parse_perimeters(BODY, start=FROM, end=TO).features[0])
+    assert fire.municipality is None
+    assert fire.last_update is None
+    assert fire.land_cover == {}
+    assert fire.natura2000_pct is None
+    assert fire.final_date == date(2012, 6, 18)
+
+
+def test_an_unreadable_share_or_day_is_left_out() -> None:
+    fire = perimeter_attributes(
+        {"properties": {"BROADLEA": "n/a", "CONIFER": "", "MIXED": "12.5", "LASTUPDATE": "soon"}}
+    )
+    assert fire.land_cover == {"mixed_forest": 12.5}
+    assert fire.last_update is None
+
+
+def test_the_fires_of_a_municipality() -> None:
+    features = modis_features()
+    matera = in_municipality(features, "  matera ")
+    assert len(matera) == 5
+    assert in_municipality(features, "Mate") == []
+    assert in_municipality(parse_perimeters(BODY, start=FROM, end=TO).features, "Matera") == []
+
+
+def test_fires_and_hectares_per_year() -> None:
+    totals = burnt_by_year(in_municipality(modis_features(), "Matera"))
+    assert totals == {
+        2020: YearTotal(fires=1, area_ha=129.0),
+        2023: YearTotal(fires=1, area_ha=160.0),
+        2024: YearTotal(fires=1, area_ha=16.0),
+        2026: YearTotal(fires=2, area_ha=116.0),
+    }
+    assert 2021 not in totals
+
+
+def test_an_undated_fire_is_in_no_year_and_an_unmeasured_one_counts() -> None:
+    features = [
+        {"properties": {"FIREDATE": "2024-08-15", "AREA_HA": "n/a"}},
+        {"properties": {"AREA_HA": "40"}},
+    ]
+    assert burnt_by_year(features) == {2024: YearTotal(fires=1, area_ha=0.0)}
+
+
+def test_a_filter_by_name_goes_without_a_bbox() -> None:
+    """`bbox` and `filter` together kill the connection; `filter` alone works."""
+    params = where_params({"COMMUNE": "Matera"})
+    assert "bbox" not in params
+    assert params["typename"] == "ms:modis.ba.poly"
+    assert params["filter"] == (
+        "<Filter><PropertyIsEqualTo><PropertyName>COMMUNE</PropertyName>"
+        "<Literal>Matera</Literal></PropertyIsEqualTo></Filter>"
+    )
+    both = where_params({"COMMUNE": "Matera", "COUNTRY": "IT"})["filter"]
+    assert both.startswith("<Filter><And>") and both.count("PropertyIsEqualTo>") == 4
+
+
+def test_a_value_is_escaped_or_the_server_answers_502() -> None:
+    literal = where_params({"COMMUNE": "Reggio nell'Emilia & <co>"})["filter"]
+    assert "<Literal>Reggio nell'Emilia &amp; &lt;co&gt;</Literal>" in literal
+    with pytest.raises(ValueError, match="at least one property"):
+        where_params({})
+
+
+def test_fetch_where_sends_the_filter_to_effis() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert str(request.url).startswith(EFFIS_WFS_URL)
+        assert "COMMUNE" in request.url.params["filter"]
+        return httpx.Response(200, content=MODIS)
+
+    async def call() -> Perimeters:
+        async with _client(httpx.MockTransport(handler)) as client:
+            return await fetch_where(client, {"COMMUNE": "Matera"}, start=date(2023, 1, 1))
+
+    result = asyncio.run(call())
+    assert result.fetched == 6
+    assert len(result.features) == 4

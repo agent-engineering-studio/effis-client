@@ -1,3 +1,5 @@
+"""The one error of the library: EFFIS answered, but not with the data asked for."""
+
 import re
 
 _SERVICE_EXCEPTION = re.compile(

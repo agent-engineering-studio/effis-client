@@ -14,7 +14,9 @@ import pyogrio
 import pytest
 from shapely.geometry import Polygon
 
-from effis_client import BULK_DATE_FIELDS, filter_features, read_shapefile_zip
+from effis_client import BULK_DATE_FIELDS, feature_date, filter_features, read_shapefile_zip
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def square(west: float, south: float, size: float = 0.1) -> Polygon:
@@ -112,13 +114,55 @@ def test_an_undated_feature_is_dropped_only_under_a_date_bound() -> None:
 
 
 def test_the_day_is_read_from_the_bulk_fields_in_order() -> None:
-    assert BULK_DATE_FIELDS == ("firedate", "date")
+    assert BULK_DATE_FIELDS == ("firedate", "date", "initialdate", "initialdat")
     by_date = feature("2024-08-15", field="date")
     a_date = feature(date(2024, 8, 15))
-    upper = feature("2024-08-15", field="FIREDATE")
+    other = feature("2024-08-15", field="finaldate")
     start, end = date(2024, 8, 1), date(2024, 8, 31)
-    assert filter_features([by_date, a_date, upper], start=start, end=end) == [by_date, a_date]
-    assert filter_features([upper], start=start, end=end, date_fields=("FIREDATE",)) == [upper]
+    assert filter_features([by_date, a_date, other], start=start, end=end) == [by_date, a_date]
+    assert filter_features([other], start=start, end=end, date_fields=("FinalDate",)) == [other]
+    first_wins = feature("2024-08-15")
+    first_wins["properties"]["date"] = "1999-01-01"
+    assert filter_features([first_wins], start=start, end=end) == [first_wins]
+
+
+@pytest.mark.parametrize("field", ["FIREDATE", "FireDate", "initialdate", "initialdat", "DATE"])
+def test_the_date_column_is_matched_whatever_its_case(field: str) -> None:
+    kept = feature("2024-08-15", field=field)
+    assert filter_features([kept], start=date(2024, 8, 1), end=date(2024, 8, 31)) == [kept]
+    assert filter_features([kept], start=date(2025, 1, 1)) == []
+
+
+@pytest.mark.parametrize(
+    ("archive", "column", "days"),
+    [
+        # ms:modis.ba.poly on /effis: the column is in capitals.
+        (
+            "bulk_modis_ba_poly.zip",
+            "FIREDATE",
+            ["2017-07-22", "2017-08-11", "2019-07-15", "2019-08-12"],
+        ),
+        # nrt.ba.poly on /gwis: `initialdate`, cut at the ten characters of a DBF name.
+        (
+            "bulk_nrt_ba_poly.zip",
+            "initialdat",
+            ["2022-08-03", "2012-06-18", "2017-07-12", "2013-07-06"],
+        ),
+    ],
+)
+def test_a_real_effis_archive_keeps_its_rows_under_a_date_bound(
+    archive: str, column: str, days: list[str]
+) -> None:
+    """Real `SHAPEZIP` answers of the EFFIS WFS (2026-11-28, a box around
+    Matera, four perimeters each). 0.2.0 dropped every row of both."""
+    features = read_shapefile_zip((FIXTURES / archive).read_bytes())
+    assert [f["properties"][column][:10] for f in features] == days
+    assert filter_features(features, start=date(2000, 1, 1)) == features
+    in_2017 = filter_features(features, start=date(2017, 1, 1), end=date(2017, 12, 31))
+    assert [f["properties"][column][:4] for f in in_2017] == ["2017"] * sum(
+        d.startswith("2017") for d in days
+    )
+    assert [feature_date(f) for f in features] == [date.fromisoformat(d) for d in days]
 
 
 def test_the_bbox_keeps_what_it_intersects() -> None:

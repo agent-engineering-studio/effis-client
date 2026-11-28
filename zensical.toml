@@ -15,10 +15,19 @@ scripts/
 copyright = "Code Apache-2.0. Data: European Forest Fire Information System (EFFIS), Copernicus Emergency Management Service, © European Union, CC BY 4.0."
 nav = [
   { "Home" = "index.md" },
+  { "Examples" = "examples.md" },
+  { "Benchmark" = "benchmark.md" },
+  { "Per un ente pubblico" = "riuso.md" },
   { "API reference" = [
     { "Burnt-area perimeters" = "api/perimeters.md" },
     { "Fire Weather Index (WMS)" = "api/fwi.md" },
+    { "Fire danger classes" = "api/danger.md" },
     { "Bulk shapefile archives" = "api/bulk.md" },
+    { "How much to trust" = "api/trust.md" },
+    { "Facts for an assistant" = "api/facts.md" },
+    { "Checking a text" = "api/check.md" },
+    { "MCP server" = "api/mcp.md" },
+    { "Command line" = "api/cli.md" },
     { "Errors" = "api/errors.md" },
   ] },
   { "Changelog" = "changelog.md" },

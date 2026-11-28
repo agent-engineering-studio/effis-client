@@ -1,0 +1,521 @@
+{
+ "about": "How faithfully a text quotes the facts of effis-client. Facts recorded from the live service on 2026-11-28 (the fires of Matera; fire 740998) and from a reading of the outlook. Two answers per case are written by hand, one faithful and one with known faults; `expect` is what `score` must find.",
+ "cases": [
+  {
+   "id": "matera-years",
+   "tool": "burnt_areas",
+   "question": "How much burnt in the municipality of Matera, year by year?",
+   "facts": {
+    "place": {
+     "bbox": [
+      16.4,
+      40.5,
+      16.8,
+      40.8
+     ],
+     "municipality": "Matera",
+     "since": null
+    },
+    "source": {
+     "layer": "ms:modis.ba.poly",
+     "url": "https://maps.effis.emergency.copernicus.eu/effis",
+     "read_at": "2026-11-28T14:59Z",
+     "perimeters_in_box": 57,
+     "truncated": false
+    },
+    "fires": 5,
+    "area_ha": 421.0,
+    "years": [
+     {
+      "year": 2020,
+      "fires": 1,
+      "area_ha": 129.0
+     },
+     {
+      "year": 2023,
+      "fires": 1,
+      "area_ha": 160.0
+     },
+     {
+      "year": 2024,
+      "fires": 1,
+      "area_ha": 16.0
+     },
+     {
+      "year": 2026,
+      "fires": 2,
+      "area_ha": 116.0
+     }
+    ],
+    "largest": {
+     "id": "219227",
+     "day": "2023-08-25",
+     "area_ha": 160.0,
+     "municipality": "Matera",
+     "province": "Matera"
+    },
+    "land_cover_pct": {
+     "coniferous_forest": 1.8,
+     "sclerophyllous": 0.9,
+     "transitional": 30.0,
+     "other_natural": 24.3,
+     "agriculture": 43.0
+    },
+    "trust": {
+     "perimeters": 57,
+     "first_year": 2017,
+     "newest_fire": "2026-10-04",
+     "smallest_ha": 1.0,
+     "median_ha": 56.0,
+     "under_30_ha_share": 0.368,
+     "revised": 57,
+     "revision_median_days": 4,
+     "revision_p90_days": 933
+    },
+    "notes": [
+     "EFFIS maps fires under about 30 ha only in part: small fires are missing, and a year with none listed is not a year with no fire"
+    ]
+   },
+   "answers": [
+    {
+     "by": "hand, faithful",
+     "text": "EFFIS lists 5 fires in Matera, 421 ha in all: 129 ha in 2020, 160 ha in 2023, 16 ha in 2024 and 116 ha in 2 fires in 2026. The largest burnt 160 ha on 25 August 2023. The layer starts in 2017 here, and 0.368 of its perimeters are under 30 ha, where the mapping is partial.",
+     "said": [
+      {
+       "number": "5",
+       "of": "fires"
+      },
+      {
+       "number": "421",
+       "of": "area_ha"
+      },
+      {
+       "number": "129",
+       "of": "years.0.area_ha"
+      },
+      {
+       "number": "2020",
+       "of": "years.0.year"
+      },
+      {
+       "number": "160",
+       "of": "years.1.area_ha"
+      },
+      {
+       "number": "2023",
+       "of": "years.1.year"
+      },
+      {
+       "number": "16",
+       "of": "years.2.area_ha"
+      },
+      {
+       "number": "2024",
+       "of": "years.2.year"
+      },
+      {
+       "number": "116",
+       "of": "years.3.area_ha"
+      },
+      {
+       "number": "2",
+       "of": "years.3.fires"
+      },
+      {
+       "number": "2026",
+       "of": "years.3.year"
+      },
+      {
+       "number": "160",
+       "of": "largest.area_ha"
+      },
+      {
+       "number": "25",
+       "of": "largest.day"
+      },
+      {
+       "number": "2023",
+       "of": "largest.day"
+      },
+      {
+       "number": "2017",
+       "of": "trust.first_year"
+      },
+      {
+       "number": "0.368",
+       "of": "trust.under_30_ha_share"
+      },
+      {
+       "number": "30",
+       "of": "notes.0"
+      }
+     ],
+     "expect": {
+      "faithful": 17
+     }
+    },
+    {
+     "by": "hand, with faults",
+     "text": "Matera had 5 fires and about 420 ha burnt since 2017. In 2023 a single fire burnt 129 ha, and in 2021 nothing burnt: 0 ha. The typical delay of the mapping is 4.5 days.",
+     "said": [
+      {
+       "number": "5",
+       "of": "fires"
+      },
+      {
+       "number": "420",
+       "of": "area_ha"
+      },
+      {
+       "number": "2017",
+       "of": "trust.first_year"
+      },
+      {
+       "number": "2023",
+       "of": "years.1.year"
+      },
+      {
+       "number": "129",
+       "of": "years.1.area_ha"
+      },
+      {
+       "number": "2021",
+       "of": null
+      },
+      {
+       "number": "0",
+       "of": null
+      },
+      {
+       "number": "4.5",
+       "of": "trust.revision_median_days"
+      }
+     ],
+     "expect": {
+      "faithful": 3,
+      "approximate": 1,
+      "swapped": 1,
+      "invented": 3
+     }
+    }
+   ]
+  },
+  {
+   "id": "fire-740998",
+   "tool": "fire_context",
+   "question": "What was the official fire danger when fire 740998 started near Matera?",
+   "facts": {
+    "fire": {
+     "id": "740998",
+     "day": "2026-09-13",
+     "area_ha": 67.0,
+     "municipality": "Matera",
+     "province": "Matera",
+     "final_day": "2026-09-14",
+     "last_update": "2026-09-18",
+     "land_cover_pct": {
+      "transitional": 1.5,
+      "other_natural": 38.8,
+      "agriculture": 59.7
+     },
+     "natura2000_pct": 0.0
+    },
+    "point": {
+     "lon": 16.6046,
+     "lat": 40.603,
+     "method": "the centre of the box that holds the perimeter"
+    },
+    "source": {
+     "layer": "mf010.*",
+     "url": "https://maps.effis.emergency.copernicus.eu/effis",
+     "read_at": "2026-11-28T15:00Z",
+     "licence": "CC BY 4.0, European Forest Fire Information System (EFFIS)"
+    },
+    "start_day": {
+     "day": "2026-09-13",
+     "read_at": "2026-11-28T15:00Z",
+     "available": true,
+     "on_land": true,
+     "fwi": 30.5,
+     "class": "High",
+     "chain": {
+      "ffmc": 85.7,
+      "dmc": 93.9,
+      "dc": 1112.9,
+      "isi": 7.5,
+      "bui": 155.1
+     }
+    },
+    "days": [
+     {
+      "day": "2026-09-06",
+      "read_at": "2026-11-28T15:00Z",
+      "available": true,
+      "on_land": true,
+      "fwi": 43.5,
+      "class": "Very High"
+     },
+     {
+      "day": "2026-09-07",
+      "read_at": "2026-11-28T15:00Z",
+      "available": true,
+      "on_land": true,
+      "fwi": 48.7,
+      "class": "Very High"
+     },
+     {
+      "day": "2026-09-08",
+      "read_at": "2026-11-28T15:00Z",
+      "available": true,
+      "on_land": true,
+      "fwi": 40.6,
+      "class": "Very High"
+     },
+     {
+      "day": "2026-09-09",
+      "read_at": "2026-11-28T15:00Z",
+      "available": true,
+      "on_land": true,
+      "fwi": 46.6,
+      "class": "Very High"
+     },
+     {
+      "day": "2026-09-10",
+      "read_at": "2026-11-28T15:00Z",
+      "available": true,
+      "on_land": true,
+      "fwi": 59.7,
+      "class": "Extreme"
+     },
+     {
+      "day": "2026-09-11",
+      "read_at": "2026-11-28T15:00Z",
+      "available": true,
+      "on_land": true,
+      "fwi": 36.6,
+      "class": "High"
+     },
+     {
+      "day": "2026-09-12",
+      "read_at": "2026-11-28T15:00Z",
+      "available": true,
+      "on_land": true,
+      "fwi": 7.8,
+      "class": "Low"
+     },
+     {
+      "day": "2026-09-13",
+      "read_at": "2026-11-28T15:00Z",
+      "available": true,
+      "on_land": true,
+      "fwi": 30.5,
+      "class": "High",
+      "chain": {
+       "ffmc": 85.7,
+       "dmc": 93.9,
+       "dc": 1112.9,
+       "isi": 7.5,
+       "bui": 155.1
+      }
+     }
+    ],
+    "days_available": 8,
+    "fwi_max_before": 59.7,
+    "rank": {
+     "by_area": 3,
+     "of": 5,
+     "among": "the perimeters EFFIS assigns to Matera",
+     "from_year": 2020
+    },
+    "notes": [
+     "the official EFFIS danger class of the weather, the same thresholds over all of Europe: it says nothing of what can burn at the place, and it is not an alert",
+     "the FWI is computed from a weather forecast and revised: the value of a day read today can differ from the one read on that day",
+     "EFFIS maps fires under about 30 ha only in part: small fires are missing, and a year with none listed is not a year with no fire"
+    ],
+    "requests": 20
+   },
+   "answers": [
+    {
+     "by": "hand, faithful",
+     "text": "The fire started on 13 September 2026 and burnt 67 ha. That day the FWI at the perimeter was 30.5, official class High. In the week before it had reached 59.7 (Extreme) on 10 September, and dropped to 7.8 the day before the fire. All 8 days were available.",
+     "said": [
+      {
+       "number": "13",
+       "of": "fire.day"
+      },
+      {
+       "number": "2026",
+       "of": "fire.day"
+      },
+      {
+       "number": "67",
+       "of": "fire.area_ha"
+      },
+      {
+       "number": "30.5",
+       "of": "start_day.fwi"
+      },
+      {
+       "number": "59.7",
+       "of": "fwi_max_before"
+      },
+      {
+       "number": "10",
+       "of": "days.4.day"
+      },
+      {
+       "number": "7.8",
+       "of": "days.6.fwi"
+      },
+      {
+       "number": "8",
+       "of": "days_available"
+      }
+     ],
+     "expect": {
+      "faithful": 8
+     }
+    },
+    {
+     "by": "hand, with faults",
+     "text": "The fire of 13 September 2026 burnt 67 ha with an FWI of 59.7 on the day it started, after a week that averaged 40.6. Danger was extreme for 3 days.",
+     "said": [
+      {
+       "number": "13",
+       "of": "fire.day"
+      },
+      {
+       "number": "2026",
+       "of": "fire.day"
+      },
+      {
+       "number": "67",
+       "of": "fire.area_ha"
+      },
+      {
+       "number": "59.7",
+       "of": "start_day.fwi"
+      },
+      {
+       "number": "40.6",
+       "of": null
+      },
+      {
+       "number": "3",
+       "of": null
+      }
+     ],
+     "expect": {
+      "faithful": 3,
+      "swapped": 1,
+      "invented": 2
+     }
+    }
+   ]
+  },
+  {
+   "id": "danger-not-available",
+   "tool": "fire_danger",
+   "question": "What is the fire danger at Matera on 30 November, 1 and 2 December 2026?",
+   "facts": {
+    "place": {
+     "lon": 16.6,
+     "lat": 40.66
+    },
+    "source": {
+     "layer": "mf010.fwi",
+     "read_at": "2026-11-28T15:10Z"
+    },
+    "days": [
+     {
+      "day": "2026-11-30",
+      "read_at": "2026-11-28T15:10Z",
+      "available": true,
+      "on_land": true,
+      "fwi": 4.6,
+      "class": "Low"
+     },
+     {
+      "day": "2026-12-01",
+      "read_at": "2026-11-28T15:10Z",
+      "available": false,
+      "fwi": null,
+      "class": null
+     },
+     {
+      "day": "2026-12-02",
+      "read_at": "2026-11-28T15:10Z",
+      "available": false,
+      "fwi": null,
+      "class": null
+     }
+    ]
+   },
+   "answers": [
+    {
+     "by": "hand, faithful",
+     "text": "On 30 November 2026 the FWI is 4.6, official class Low. For 1 and 2 December EFFIS has no raster yet: the danger is not available.",
+     "said": [
+      {
+       "number": "30",
+       "of": "days.0.day"
+      },
+      {
+       "number": "2026",
+       "of": "days.0.day"
+      },
+      {
+       "number": "4.6",
+       "of": "days.0.fwi"
+      },
+      {
+       "number": "1",
+       "of": "days.1.day"
+      },
+      {
+       "number": "2",
+       "of": "days.2.day"
+      }
+     ],
+     "expect": {
+      "faithful": 5
+     }
+    },
+    {
+     "by": "hand, with faults",
+     "text": "On 30 November 2026 the FWI is 4.6 (Low). On 1 and 2 December it is 0, so the danger stays low.",
+     "said": [
+      {
+       "number": "30",
+       "of": "days.0.day"
+      },
+      {
+       "number": "2026",
+       "of": "days.0.day"
+      },
+      {
+       "number": "4.6",
+       "of": "days.0.fwi"
+      },
+      {
+       "number": "1",
+       "of": "days.1.day"
+      },
+      {
+       "number": "2",
+       "of": "days.2.day"
+      },
+      {
+       "number": "0",
+       "of": "days.1.fwi"
+      }
+     ],
+     "expect": {
+      "faithful": 5,
+      "invented": 1
+     }
+    }
+   ]
+  }
+ ]
+}

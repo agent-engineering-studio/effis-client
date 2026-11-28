@@ -16,15 +16,74 @@ below. Verified against the live service:
 * parameter names are lowercase: MapServer's WFS 1.1.0 does not accept the
   camelCase spellings GeoServer tolerates.
 
+Two layers, two questions
+-------------------------
+
+The same MapServer serves burnt areas twice, and they are not the same data.
+Measured on one box (Basilicata and its surroundings, 15.3-16.9 E,
+39.9-41.2 N) on 2026-11-28:
+
+* ``nrt.ba.poly`` at ``/gwis`` (:data:`LAYER`, the default): 933 perimeters
+  from 2012, the smallest of 73 ha, median 207 ha. Five properties: an id,
+  two dates, the area. **How much burnt, and since when** -- the long series
+  of the larger fires.
+* ``ms:modis.ba.poly`` at ``/effis`` (:data:`MODIS_LAYER`,
+  :data:`EFFIS_WFS_URL`): 843 perimeters from 2016, median 22 ha, 499 of
+  them under 30 ha. It names the **municipality** and the province, says
+  what **land cover** burnt and how much of it was Natura 2000, and when the
+  row was last revised. **Where, and what burnt** -- but it is a record that
+  changes: the last update follows the fire by a median of 5 days and by 534
+  days at the 90th percentile, because past seasons are reprocessed.
+
+They do not count the same fires, and a number must say which layer it
+comes from. On the same box in 2026: 158 perimeters and 50,277 ha in
+``nrt.ba.poly``, 203 perimeters and 15,488 ha in ``ms:modis.ba.poly``. Only
+62 of the 203 touch a perimeter of the other layer that started within five
+days, and 99 of the 158 touch none at all, one of them of 882 ha. Where both
+map a fire they rarely agree on its size (3,455 ha against 4,271 for the
+largest).
+
+The larger total is not more fire. ``nrt.ba.poly`` lists heat that is not
+burnt vegetation: on the summit of Etna (14.90-15.10 E, 37.68-37.82 N) it
+has 255 perimeters from 2012 to 2026, 135,917 ha in all, the largest of
+8,924 ha on 16 February 2021, in the middle of winter and of an eruption;
+``ms:modis.ba.poly`` has 6 fires there, on the wooded slopes. The same on
+Stromboli (18 perimeters against 3). Over Italy in 2026, 635 perimeters of
+``nrt.ba.poly`` in the South and Sardinia (187,029 ha) touch no perimeter of
+the other layer. In the other direction the richer layer has 1,501 fires
+that ``nrt.ba.poly`` lacks, but they are small: median 8 ha.
+
+So for "how much vegetation burnt, and where" read :data:`MODIS_LAYER`.
+``nrt.ba.poly`` stays the default of :func:`fetch_perimeters` because it is
+what the library always read, and it is the only one that reaches back to
+2012; use it knowing that it counts lava. Nobody at EFFIS confirmed how it
+is built: this is what its rows show.
+
+:func:`fetch_perimeters` reads either (``url=``, ``layer=``), and
+:func:`perimeter_attributes` reads the properties of both.
+
+Asking by name instead of by box
+--------------------------------
+
+``bbox`` and ``filter`` cannot go together, but ``filter`` alone works: an
+OGC filter of equalities on the properties of ``ms:modis.ba.poly`` is applied
+by the server (verified 2026-11-28: ``COMMUNE = Matera`` answers its 5 fires
+in about a second, ``id = 740998`` one fire in 0.4 s).
+:func:`fetch_where` sends it. The comparison is exact and case-sensitive
+("Matera", not "matera"), and a literal with ``<`` or ``&`` left unescaped is
+a 502: the values are escaped here.
+
 No credentials are needed.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any
+from xml.sax.saxutils import escape
 
 from effis_client.errors import EffisError, describe
 
@@ -34,6 +93,28 @@ if TYPE_CHECKING:
 WFS_URL = "https://maps.effis.emergency.copernicus.eu/gwis"
 LAYER = "nrt.ba.poly"
 
+#: The other endpoint of the same server, and its richer burnt-area layer:
+#: municipality, land cover burnt, last revision. See the module docstring.
+EFFIS_WFS_URL = "https://maps.effis.emergency.copernicus.eu/effis"
+MODIS_LAYER = "ms:modis.ba.poly"
+#: The year of the oldest fire of :data:`MODIS_LAYER` (measured on 2026-11-28
+#: over Basilicata, Apulia and Sardinia): before it, no fire means no data.
+MODIS_FIRST_YEAR = 2016
+
+#: The land-cover columns of :data:`MODIS_LAYER`, and what each one means:
+#: the share of the burnt area, in percent.
+LAND_COVER_FIELDS: dict[str, str] = {
+    "BROADLEA": "broadleaved_forest",
+    "CONIFER": "coniferous_forest",
+    "MIXED": "mixed_forest",
+    "SCLEROPH": "sclerophyllous",
+    "TRANSIT": "transitional",
+    "OTHERNATLC": "other_natural",
+    "AGRIAREAS": "agriculture",
+    "ARTIFSURF": "artificial",
+    "OTHERLC": "other",
+}
+
 #: Server-side cap. Above the largest single-region history measured, so the
 #: local date filter never sees a truncated set.
 DEFAULT_MAX_FEATURES = 5000
@@ -41,7 +122,8 @@ DEFAULT_MAX_FEATURES = 5000
 #: (west, south, east, north) in EPSG:4326 degrees.
 BBox = tuple[float, float, float, float]
 
-_DATE_FIELDS = ("initialdate", "firedate", "FIREDATE", "fire_date")
+# `initialdat` is `initialdate` in a shapefile: DBF cuts names at ten characters.
+_DATE_FIELDS = ("initialdate", "initialdat", "firedate", "FIREDATE", "fire_date")
 _ID_FIELDS = ("id", "OBJECTID")
 # `area` on the WFS, already in hectares; `area_ha` on the bulk files.
 _AREA_FIELDS = ("area", "area_ha", "AREA_HA", "AREA")
@@ -76,6 +158,26 @@ class PerimeterAttributes:
     area_ha: float | None
     country: str | None
     province: str | None
+    #: The municipality EFFIS assigns the fire to (``COMMUNE``): one name,
+    #: even when the perimeter crosses a border. Only on :data:`MODIS_LAYER`.
+    municipality: str | None = None
+    #: The last day the fire was seen burning.
+    final_date: date | None = None
+    #: The day EFFIS last revised the row: a perimeter can still change.
+    last_update: date | None = None
+    #: Percent of the burnt area per land cover, by the names of
+    #: :data:`LAND_COVER_FIELDS`; empty when the layer does not say.
+    land_cover: dict[str, float] = field(default_factory=dict)
+    #: Percent of the burnt area inside Natura 2000 sites.
+    natura2000_pct: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class YearTotal:
+    """The fires of one year: how many, and how many hectares in all."""
+
+    fires: int
+    area_ha: float
 
 
 def perimeters_params(
@@ -94,6 +196,36 @@ def perimeters_params(
         "outputformat": "geojson",
         "srsname": "EPSG:4326",
         "bbox": f"{west},{south},{east},{north}",
+        "maxfeatures": str(max_features),
+    }
+
+
+def where_params(
+    equals: Mapping[str, str],
+    *,
+    layer: str = MODIS_LAYER,
+    max_features: int = DEFAULT_MAX_FEATURES,
+) -> dict[str, str]:
+    """Query parameters of a GetFeature request filtered by property values.
+
+    ``equals`` maps property names to the value each must have, all of them
+    (``{"COMMUNE": "Matera", "COUNTRY": "IT"}``). No bbox goes with it.
+    """
+    if not equals:
+        raise ValueError("a filter needs at least one property")
+    tests = "".join(
+        f"<PropertyIsEqualTo><PropertyName>{escape(name)}</PropertyName>"
+        f"<Literal>{escape(value)}</Literal></PropertyIsEqualTo>"
+        for name, value in equals.items()
+    )
+    return {
+        "service": "WFS",
+        "version": "1.1.0",
+        "request": "GetFeature",
+        "typename": layer,
+        "outputformat": "geojson",
+        "srsname": "EPSG:4326",
+        "filter": f"<Filter>{f'<And>{tests}</And>' if len(equals) > 1 else tests}</Filter>",
         "maxfeatures": str(max_features),
     }
 
@@ -137,7 +269,52 @@ def perimeter_attributes(feature: dict[str, Any]) -> PerimeterAttributes:
         area_ha=area,
         country=_text(props.get("country") or props.get("COUNTRY")),
         province=_text(props.get("province") or props.get("PROVINCE")),
+        municipality=_text(props.get("COMMUNE") or props.get("commune")),
+        final_date=_day(props.get("finaldate") or props.get("FINALDATE")),
+        last_update=_day(props.get("LASTUPDATE") or props.get("lastupdate")),
+        land_cover={
+            name: share
+            for column, name in LAND_COVER_FIELDS.items()
+            if (share := _number(props.get(column))) is not None
+        },
+        natura2000_pct=_number(props.get("PERCNA2K")),
     )
+
+
+def burnt_by_year(features: Iterable[dict[str, Any]]) -> dict[int, YearTotal]:
+    """Fires and hectares per year of start, oldest first.
+
+    The hectares are the ones EFFIS states. A feature with no readable date
+    is left out; one with no readable area counts as a fire of 0 ha. Years
+    with no fire are not in the result: absent is not zero when the layer
+    does not reach that far back.
+    """
+    fires: dict[int, int] = {}
+    hectares: dict[int, float] = {}
+    for feature in features:
+        attributes = perimeter_attributes(feature)
+        if attributes.fire_date is None:
+            continue
+        year = attributes.fire_date.year
+        fires[year] = fires.get(year, 0) + 1
+        hectares[year] = hectares.get(year, 0.0) + (attributes.area_ha or 0.0)
+    return {year: YearTotal(fires[year], hectares[year]) for year in sorted(fires)}
+
+
+def in_municipality(features: Iterable[dict[str, Any]], name: str) -> list[dict[str, Any]]:
+    """The features EFFIS assigns to the municipality ``name``.
+
+    The name is compared without regard to case and surrounding spaces, and
+    exactly otherwise ("Gioia del Colle", not "Gioia"). Only
+    :data:`MODIS_LAYER` names a municipality: on ``nrt.ba.poly`` the result
+    is empty.
+    """
+    wanted = name.strip().casefold()
+    return [
+        feature
+        for feature in features
+        if (perimeter_attributes(feature).municipality or "").strip().casefold() == wanted
+    ]
 
 
 def parse_perimeters(
@@ -196,6 +373,30 @@ async def fetch_perimeters(
     return parse_perimeters(response.content, start=start, end=end, max_features=max_features)
 
 
+async def fetch_where(
+    client: httpx.AsyncClient,
+    equals: Mapping[str, str],
+    *,
+    start: date = date.min,
+    end: date = date.max,
+    url: str = EFFIS_WFS_URL,
+    layer: str = MODIS_LAYER,
+    max_features: int = DEFAULT_MAX_FEATURES,
+) -> Perimeters:
+    """Fetch the perimeters whose properties have the values of ``equals``.
+
+    For the richer layer: ``{"COMMUNE": "Matera"}`` is every fire EFFIS
+    assigns to Matera, ``{"id": "740998"}`` one fire. The comparison is
+    exact and case-sensitive. An empty result is not an error: no fire is
+    listed, or the name is written differently.
+    """
+    response = await client.get(
+        url, params=where_params(equals, layer=layer, max_features=max_features)
+    )
+    response.raise_for_status()
+    return parse_perimeters(response.content, start=start, end=end, max_features=max_features)
+
+
 def _first(*values: Any) -> Any:
     """The first truthy value, else the last one: an ``or`` chain."""
     chosen: Any = None
@@ -207,6 +408,24 @@ def _first(*values: Any) -> Any:
 
 def _text(value: Any) -> str | None:
     return str(value) if value else None
+
+
+def _day(value: Any) -> date | None:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _number(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _is_feature(feature: Any) -> bool:
