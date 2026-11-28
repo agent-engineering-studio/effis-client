@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
+EFFIS logic that Limen still carried, moved here so Limen keeps only its
+wiring (retry, degradation, logging). Each function is checked against
+Limen's implementation at 3b0e1ee (`make parity`).
+
+### Added
+
+- `perimeter_attributes` / `PerimeterAttributes`: id, start day, area in
+  hectares, country and province of a feature, read from whichever field the
+  WFS layer or a bulk file uses. Plain types, no geometry.
+- `effis_client.bulk` (extra `bulk`): `read_shapefile_zip` turns a zipped
+  EFFIS shapefile into GeoJSON features in EPSG:4326, refusing path-traversal
+  entries; `filter_features` filters them by bbox and start day.
+- `fwi_chain`: per-component samples of one day regrouped by point, with the
+  sea mask (an FFMC of zero) removed.
+
+### Changed
+
+- `sample_fwi` raises `EffisError` on bytes that do not open as a raster (a
+  truncated body declared `image/tiff`) instead of `rasterio`'s own error, so
+  a caller no longer needs to import `rasterio` to catch it.
+
 ## [0.1.2] - 2026-11-02
 
 ### Fixed

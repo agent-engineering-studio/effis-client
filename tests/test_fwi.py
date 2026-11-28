@@ -20,6 +20,7 @@ from effis_client import (
     EffisError,
     check_tiff,
     fetch_fwi,
+    fwi_chain,
     fwi_params,
     sample_fwi,
 )
@@ -102,3 +103,36 @@ def test_fetch_raises_on_the_xml_200() -> None:
 
     with pytest.raises(EffisError):
         asyncio.run(run())
+
+
+def test_a_truncated_tiff_is_an_effis_error() -> None:
+    """Declared image/tiff, so the header check passes; it breaks on opening."""
+    truncated = check_tiff("image/tiff", TIFF[:200])
+    with pytest.raises(EffisError, match="unreadable GeoTIFF"):
+        sample_fwi(truncated, [MATERA])
+
+
+def test_the_chain_is_regrouped_by_point() -> None:
+    chain = fwi_chain(
+        {
+            "fwi": {MATERA: 12.0},
+            "ffmc": {MATERA: 80.0},
+            "dc": None,
+        }
+    )
+    assert chain == {MATERA: {"fwi": 12.0, "ffmc": 80.0}}
+
+
+def test_a_point_on_the_sea_mask_is_not_a_chain_of_zeros() -> None:
+    chain = fwi_chain(
+        {
+            "fwi": {MATERA: 0.0, SEA: 0.0},
+            "ffmc": {MATERA: 42.0, SEA: 0.0},
+        }
+    )
+    assert chain == {MATERA: {"fwi": 0.0, "ffmc": 42.0}}
+
+
+def test_without_ffmc_nothing_says_a_point_is_on_land() -> None:
+    assert fwi_chain({"fwi": {MATERA: 12.0}, "ffmc": None}) == {}
+    assert fwi_chain({}) == {}

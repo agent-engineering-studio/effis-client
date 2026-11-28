@@ -18,9 +18,11 @@ from effis_client import (
     LAYER,
     WFS_URL,
     EffisError,
+    PerimeterAttributes,
     feature_date,
     fetch_perimeters,
     parse_perimeters,
+    perimeter_attributes,
     perimeters_params,
 )
 
@@ -173,3 +175,66 @@ def test_fetch_lets_http_errors_propagate() -> None:
 def test_a_non_xml_body_is_quoted() -> None:
     with pytest.raises(EffisError, match="'<html>"):
         parse_perimeters(b"<html>busy</html>", start=date(2024, 1, 1), end=date(2024, 12, 31))
+
+
+def test_attributes_of_a_wfs_feature() -> None:
+    """On the WFS the id is a property and the area a string of hectares."""
+    first = parse_perimeters(BODY, start=date(2012, 1, 1), end=date(2012, 12, 31)).features[0]
+    assert perimeter_attributes(first) == PerimeterAttributes(
+        id="384188", fire_date=date(2012, 6, 18), area_ha=160.0, country=None, province=None
+    )
+
+
+def test_attributes_of_a_bulk_feature() -> None:
+    """The bulk files spell the same things in capitals."""
+    feature = {
+        "id": 7,
+        "properties": {
+            "OBJECTID": 99,
+            "FIREDATE": "2024-08-15",
+            "AREA_HA": 12.5,
+            "COUNTRY": "IT",
+            "PROVINCE": "Matera",
+        },
+    }
+    assert perimeter_attributes(feature) == PerimeterAttributes(
+        id="7", fire_date=date(2024, 8, 15), area_ha=12.5, country="IT", province="Matera"
+    )
+
+
+@pytest.mark.parametrize(
+    ("feature", "expected"),
+    [
+        ({"properties": {"id": "a"}}, "a"),
+        ({"properties": {"OBJECTID": 12}}, "12"),
+        ({"id": "", "properties": {"id": "a", "OBJECTID": 12}}, "a"),
+        ({"properties": {}}, None),
+        ({}, None),
+        ({"id": "x", "properties": ["not", "an", "object"]}, "x"),
+    ],
+)
+def test_the_id_is_the_features_own_or_a_property(
+    feature: dict[str, object], expected: str | None
+) -> None:
+    assert perimeter_attributes(feature).id == expected
+
+
+@pytest.mark.parametrize(
+    ("props", "expected"),
+    [
+        ({"area": "160"}, 160.0),
+        ({"area": "", "area_ha": "7.5"}, 7.5),
+        ({"AREA": 3}, 3.0),
+        ({"area": "n/a"}, None),
+        ({"area": [1]}, None),
+        ({}, None),
+    ],
+)
+def test_an_unreadable_area_is_none(props: dict[str, object], expected: float | None) -> None:
+    assert perimeter_attributes({"properties": props}).area_ha == expected
+
+
+def test_an_unreadable_date_leaves_the_other_attributes() -> None:
+    attributes = perimeter_attributes({"id": "a", "properties": {"initialdate": "soon"}})
+    assert attributes.fire_date is None
+    assert attributes.id == "a"

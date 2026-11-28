@@ -1,4 +1,7 @@
-.PHONY: check lint format typecheck test build docs
+.PHONY: check lint format typecheck test parity build docs
+
+# A Limen checkout with its virtualenv, for `make parity`. Only read.
+LIMEN ?= ../limen
 
 check: lint typecheck test
 
@@ -15,6 +18,10 @@ typecheck:
 
 test:
 	uv run pytest --cov --cov-report=term-missing
+
+# The moved functions against Limen's own, with Limen's interpreter and these sources.
+parity:
+	PYTHONPATH=src PYTHONDONTWRITEBYTECODE=1 $(LIMEN)/.venv/bin/python -m pytest tests/parity -p no:cacheprovider -q
 
 build:
 	uv build
