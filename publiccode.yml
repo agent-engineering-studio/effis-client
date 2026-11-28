@@ -1,0 +1,82 @@
+# The card of effis-client for the software catalogue of Developers Italia.
+# Check it with: docker run --rm -i italia/publiccode-parser-go /dev/stdin < publiccode.yml
+publiccodeYmlVersion: "0"
+name: effis-client
+url: "https://github.com/agent-engineering-studio/effis-client.git"
+landingURL: "https://agentengineering.it/effis-client/"
+releaseDate: "2026-11-28"
+softwareVersion: "0.3.0"
+platforms: [web, linux, mac, windows]
+categories: [geographic-information-systems, data-visualization, data-analytics]
+usedBy: []
+developmentStatus: beta
+softwareType: library
+intendedAudience:
+  scope: [environment, emergency-services, local-authorities, science-and-technology]
+  countries: [IT]
+description:
+  it:
+    shortDescription: Le aree bruciate di un Comune negli anni e il pericolo incendi ufficiale di oggi, dai dati aperti EFFIS
+    longDescription: >
+      effis-client legge i servizi aperti del Sistema europeo di informazione sugli incendi
+      boschivi (EFFIS, Copernicus): i perimetri delle aree bruciate, con il Comune, che cosa è
+      bruciato e la data dell'ultima revisione, e l'indice meteorologico di pericolo incendi (FWI)
+      con le sei classi ufficiali. È una libreria Python con riga di comando, e una pagina web
+      pronta da mettere sul sito di un ente: gli incendi che EFFIS ha mappato nel Comune anno per
+      anno, dove, che cosa è bruciato, e la classe di pericolo ufficiale di oggi e dei due giorni
+      seguenti. La pagina usa Bootstrap Italia e si configura con variabili d'ambiente. Ogni
+      numero è letto dai dati con codice aperto e verificato su casi noti; dove il dato non c'è
+      la risposta è «non disponibile», mai zero, e la pagina dice fin dove arriva l'elenco: da
+      che anno, fino a che dimensione, quanto dopo l'incendio una riga viene ancora rivista. Non
+      usa dati personali e non richiede chiavi o account. Non è un sistema di allerta e non
+      calcola un rischio: l'allerta resta quella della protezione civile regionale, e per gli
+      incendi piccoli il riferimento resta il catasto regionale delle aree percorse dal fuoco.
+    features:
+      - Aree bruciate di un Comune anno per anno, con mappa, ettari e uso del suolo bruciato
+      - Pericolo incendi ufficiale EFFIS di oggi e dei due giorni seguenti, in sei classi
+      - Per ogni incendio, il pericolo ufficiale degli otto giorni che lo hanno preceduto
+      - Quanto fidarsi dell'elenco (da che anno, fino a che dimensione, quando viene rivisto)
+      - Pagina per il sito dell'ente con Bootstrap Italia, configurabile con variabili d'ambiente
+      - Libreria Python, riga di comando e server MCP per gli assistenti
+      - Controllo che i numeri di un testo siano quelli dei dati
+    screenshots:
+      - docs/images/demo-comune.png
+  en:
+    shortDescription: The burnt areas of a municipality over the years and today's official fire danger, from the open EFFIS data
+    longDescription: >
+      effis-client reads the open services of the European Forest Fire Information System (EFFIS,
+      Copernicus): burnt-area perimeters, with the municipality, what burnt and the date of the
+      last revision, and the Fire Weather Index (FWI) with its six official danger classes. It is
+      a Python library with a command line, and a web page ready for the site of a public body:
+      the fires EFFIS mapped in the municipality year by year, where, what burnt, and the official
+      danger class of today and of the next two days. The page uses Bootstrap Italia and is set up
+      with environment variables. Every number is read from the data by open code, checked on
+      known cases; where there is no data the answer is "not available", never zero, and the page
+      says how far the list reaches: from which year, down to which size, how long after a fire a
+      row is still revised. It uses no personal data and needs no key or account. It is not an
+      alert system and it computes no risk: the alert stays the one of the regional civil
+      protection, and for small fires the reference stays the regional register of burnt areas.
+    features:
+      - Burnt areas of a municipality year by year, with a map, hectares and land cover burnt
+      - Official EFFIS fire danger of today and the next two days, in six classes
+      - For each fire, the official danger of the eight days that led to it
+      - How far to trust the list (from which year, down to which size, when it is revised)
+      - A page for the site of a public body, built with Bootstrap Italia, set up by environment variables
+      - Python library, command line and MCP server for assistants
+      - A check that the numbers of a text are those of the data
+    screenshots:
+      - docs/images/demo-comune.png
+legal:
+  license: Apache-2.0
+  mainCopyrightOwner: Agent Engineering Studio
+maintenance:
+  type: community
+  contacts:
+    - name: Giuseppe Zileni
+localisation:
+  localisationReady: false
+  availableLanguages: [it]
+IT:
+  countryExtensionVersion: "1.0"
+  riuso:
+    codiceIPA: ""   # empty until the software belongs to a public administration

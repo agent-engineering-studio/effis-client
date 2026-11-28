@@ -5,11 +5,17 @@ EFFIS also hands out whole archives of perimeters as a zipped shapefile
 replaces dozens of WFS calls over a long window, and works when the WFS
 does not.
 
-It is another dataset with another header than the WFS layer: the start day
-is ``firedate`` (or ``date``), not ``initialdate``. And the window is
-stricter than :func:`effis_client.parse_perimeters`: a feature with no
-readable date is **dropped** when a date bound is given -- an archive of
-every year cannot vouch for an undated row the way a recent-fires layer can.
+The archives name the start day differently from the WFS layer, and from
+each other. Checked on the two the service hands out as ``SHAPEZIP``
+(2026-11-28): ``ms:modis.ba.poly`` on ``/effis`` writes ``FIREDATE``, in
+capitals; ``nrt.ba.poly`` on ``/gwis`` writes ``initialdat``, because the
+DBF format cuts a column name at ten characters. So the date column is
+matched without regard to case, and the cut name is one of the known ones.
+
+The window is stricter than :func:`effis_client.parse_perimeters`: a feature
+with no readable date is **dropped** when a date bound is given -- an archive
+of every year cannot vouch for an undated row the way a recent-fires layer
+can.
 
 Needs the ``bulk`` extra (``pip install effis-client[bulk]``).
 """
@@ -29,8 +35,10 @@ from typing import Any
 #: (west, south, east, north) in EPSG:4326 degrees.
 BBox = tuple[float, float, float, float]
 
-#: Properties that carry the start day in the bulk archives, in order.
-BULK_DATE_FIELDS: tuple[str, ...] = ("firedate", "date")
+#: Properties that carry the start day in the bulk archives, in order,
+#: matched without regard to case. ``initialdat`` is ``initialdate`` cut at
+#: the ten characters of a DBF column name.
+BULK_DATE_FIELDS: tuple[str, ...] = ("firedate", "date", "initialdate", "initialdat")
 
 
 def read_shapefile_zip(payload: bytes) -> list[dict[str, Any]]:
@@ -88,7 +96,8 @@ def filter_features(
     Every bound is optional; with none, everything is kept. With a date
     bound, a feature with no readable date is dropped. With a bbox, a
     feature with no usable geometry is dropped. The day is read from the
-    first of ``date_fields`` that is set.
+    first of ``date_fields`` that is set, whatever the case of the column
+    (``FIREDATE`` is ``firedate``).
     """
     bbox_geom = None
     if bbox is not None:
@@ -113,9 +122,10 @@ def filter_features(
 
 def _bulk_date(feature: dict[str, Any], fields: Sequence[str]) -> date | None:
     props = feature.get("properties") or {}
+    by_lower_name = {str(name).lower(): value for name, value in props.items()}
     raw: Any = None
     for key in fields:
-        raw = props.get(key)
+        raw = by_lower_name.get(key.lower())
         if raw:
             break
     if raw is None:

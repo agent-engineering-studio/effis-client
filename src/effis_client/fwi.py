@@ -18,6 +18,9 @@ what the EFFIS documentation says:
 * the sea is zero in **every** component, while an FFMC of exactly zero
   does not exist on land (it starts at 85 and never falls below a few
   units): :func:`fwi_chain` uses it to tell the mask from a value;
+* the capabilities advertise ``TIME`` from 2018-01-01, but the rasters start
+  on 2024-05-31 (:data:`FIRST_DAY`, found by bisection on 2026-11-28): an
+  earlier day is the same all-zero raster as a day beyond the forecast;
 * errors come back as HTTP 200 with an XML exception report.
 
 Public, no credentials, CC BY 4.0. Sampling needs the ``raster`` extra
@@ -27,7 +30,7 @@ Public, no credentials, CC BY 4.0. Sampling needs the ``raster`` extra
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 from typing import TYPE_CHECKING, Literal
 
 from effis_client.errors import EffisError, describe
@@ -38,6 +41,15 @@ if TYPE_CHECKING:
 WMS_URL = "https://maps.effis.emergency.copernicus.eu/effis"
 Component = Literal["fwi", "ffmc", "dmc", "dc", "isi", "bui"]
 COMPONENTS: tuple[Component, ...] = ("fwi", "ffmc", "dmc", "dc", "isi", "bui")
+
+#: The first day the ``mf010`` layers answer with data, measured on
+#: 2026-11-28. The service may move it: it is a note for people, and nothing
+#: in the library refuses an earlier day.
+FIRST_DAY = date(2024, 5, 31)
+
+#: How many days after today the ``mf010`` layers carry: the Météo-France
+#: forecast EFFIS uses reaches three days (today and the next two).
+OUTLOOK_DAYS = 2
 
 #: Pixel size of the requested raster, in degrees.
 DEFAULT_STEP = 0.05
@@ -74,6 +86,16 @@ def fwi_params(
         "FORMAT": "image/tiff",
         "TIME": day.isoformat(),
     }
+
+
+def outlook_days(today: date) -> tuple[date, ...]:
+    """The days the service has a forecast for: ``today`` and the next two.
+
+    A day beyond them answers with an all-zero raster, which
+    :func:`sample_fwi` reads as ``None``. ``today`` is the caller's: the
+    library does not read the clock.
+    """
+    return tuple(today + timedelta(days=offset) for offset in range(OUTLOOK_DAYS + 1))
 
 
 def sample_fwi(tiff: bytes, points: list[Point]) -> dict[Point, float] | None:

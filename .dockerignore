@@ -1,0 +1,15 @@
+# Everything, but what the image is built from.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src
+!demo
+!notebooks
+!scripts
+notebooks/data
+**/__pycache__
+**/*.pyc
+**/.ipynb_checkpoints
+.env

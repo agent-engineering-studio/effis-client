@@ -11,3 +11,8 @@ htmlcov/
 
 # zensical
 site/
+
+# what `make data` and the notebooks save
+data/
+.env
+.ipynb_checkpoints/

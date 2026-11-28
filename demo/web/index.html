@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aree bruciate e pericolo incendi</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-italia@2.8.8/dist/css/bootstrap-italia.min.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="it-header-wrapper">
+    <div class="it-header-center-wrapper">
+      <div class="container">
+        <div class="it-header-center-content-wrapper">
+          <div class="it-brand-wrapper">
+            <div class="it-brand-text">
+              <div class="it-brand-title" id="title">…</div>
+              <div class="it-brand-tagline">Aree bruciate negli anni e pericolo incendi ufficiale di oggi · dati EFFIS</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container my-4">
+    <div id="error" class="alert alert-danger d-none" role="alert"></div>
+
+    <section aria-labelledby="h-danger" class="mb-5">
+      <h2 id="h-danger" class="h4">Pericolo incendi ufficiale</h2>
+      <p class="text-secondary small mb-3">La classe EFFIS del meteo, con le stesse soglie in tutta Europa.
+        Non dice che cosa può bruciare qui e <strong>non è un'allerta</strong>: l'allerta è quella della protezione civile regionale.</p>
+      <div id="danger" class="row g-3" aria-live="polite"><p class="text-secondary">Lettura in corso…</p></div>
+      <p id="danger-source" class="text-secondary small mt-2"></p>
+    </section>
+
+    <section aria-labelledby="h-years" class="mb-5">
+      <h2 id="h-years" class="h4">Quanto è bruciato, anno per anno</h2>
+      <p id="summary" class="lead" aria-live="polite"></p>
+      <div id="years" class="years" role="img" aria-label="Ettari bruciati per anno"></div>
+      <p class="text-secondary small mt-2">Un anno che manca non ha incendi <em>nell'elenco</em>: non vuol dire che non sia bruciato niente.</p>
+    </section>
+
+    <section aria-labelledby="h-map" class="mb-5">
+      <h2 id="h-map" class="h4">Dove</h2>
+      <div id="map" class="map"></div>
+    </section>
+
+    <section aria-labelledby="h-fires" class="mb-5">
+      <h2 id="h-fires" class="h4">Gli incendi</h2>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle">
+          <thead><tr><th>Inizio</th><th class="text-end">Ettari</th><th>Che cosa è bruciato</th><th></th></tr></thead>
+          <tbody id="fires"></tbody>
+        </table>
+      </div>
+      <div id="context" class="card card-bg p-3 d-none" aria-live="polite"></div>
+    </section>
+
+    <section aria-labelledby="h-trust" class="mb-5">
+      <h2 id="h-trust" class="h4">Quanto fidarsi</h2>
+      <ul id="trust" class="trust"></ul>
+    </section>
+  </main>
+
+  <footer class="it-footer">
+    <div class="it-footer-main">
+      <div class="container py-4 small">
+        <p class="mb-1">Dati: European Forest Fire Information System (EFFIS), Copernicus Emergency Management Service, © Unione europea, CC BY 4.0.</p>
+        <p class="mb-1">Ogni numero di questa pagina è letto dai servizi aperti di EFFIS con <a class="text-white" href="https://github.com/agent-engineering-studio/effis-client">effis-client</a> <span id="version"></span>; nessuno è stimato.</p>
+        <p class="mb-0" id="read-at"></p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

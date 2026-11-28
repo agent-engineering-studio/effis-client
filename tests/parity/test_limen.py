@@ -164,6 +164,7 @@ BULK_FEATURES: list[dict[str, Any]] = [
     bulk_feature(None, west=16.0),
     {"type": "Feature", "properties": {"firedate": "2024-08-15"}, "geometry": {"type": "Point"}},
 ]
+ONLY_HERE = {"FIREDATE", "initialdate"}
 BBOXES = [None, (15.05, 41.05, 15.06, 41.06), (14.0, 40.0, 17.0, 42.0), (0.0, 0.0, 1.0, 1.0)]
 STARTS = [None, date(2024, 8, 1), date(2025, 1, 1)]
 ENDS = [None, date(2024, 8, 31), date(2023, 1, 1)]
@@ -175,7 +176,10 @@ def test_filter_features_keeps_the_same_features(
 ) -> None:
     # The last feature has a geometry Limen crashes on under a bbox and no
     # date bound that drops it first; there the library drops it instead.
-    features = BULK_FEATURES if bbox is None else BULK_FEATURES[:-1]
+    # Since 0.2.1 the library also reads `FIREDATE` and `initialdate`, which
+    # Limen dropped under a date bound: those two rows are no longer parity.
+    features = [f for f in BULK_FEATURES if not ONLY_HERE & set(f["properties"] or {})]
+    features = features if bbox is None else features[:-1]
     theirs = fire_client._filter_features(features, bbox=bbox, start=start, end=end)
     assert filter_features(features, bbox=bbox, start=start, end=end) == theirs
 

@@ -78,6 +78,10 @@ so your analysis does not inherit them.
 | 🧩 **Bring your own HTTP** | Every step is also a pure function: build parameters, send them with any client, parse the response |
 | 🪶 **Tiny footprint** | One required dependency (`httpx`); `numpy` + `rasterio` only if you sample FWI rasters |
 | ✅ **Production quality** | `mypy --strict`, 100 % test coverage, `py.typed`, trusted publishing to PyPI |
+| 🏛️ **A page for a municipality** | Burnt hectares year by year, the map, what burnt and today's official danger class, with Docker alone: `docker compose up` |
+| 🧮 **Facts, not guesses** | `Facts` answers as plain dictionaries with the layer, the time of reading and the request count; an MCP server serves them; `check_text` refuses a number that is not in them |
+| 📏 **How much to trust** | `trust()` says how far a list reaches: first year, smallest fire mapped, how long a row is still revised |
+| ⌨️ **A command line** | `effis-client years --municipality Matera`, `danger`, `context`, `perimeters`, `check`, `mcp` |
 | 🔓 **Free and open** | Apache-2.0 code, CC BY 4.0 data, no credentials anywhere |
 
 ## Install
@@ -86,6 +90,7 @@ so your analysis does not inherit them.
 pip install effis-client           # burnt-area perimeters
 pip install "effis-client[raster]" # + Fire Weather Index sampling (numpy, rasterio)
 pip install "effis-client[bulk]"   # + bulk shapefile archives (geopandas, pyogrio, shapely)
+pip install "effis-client[mcp]"    # + the MCP server for assistants: effis-client mcp
 ```
 
 With [uv](https://docs.astral.sh/uv/):
@@ -237,12 +242,15 @@ Every row was found the hard way and checked again against the live service on
 | `/gwis/ows` (the GeoServer habit) | the request **hangs** | uses `/gwis` |
 | a wrong `typeName` | the connection **closes mid-response**, no 404 | uses the verified `nrt.ba.poly` |
 | `CQL_FILTER` for dates | **silently ignored**: you get every fire ever | filters dates locally, after the bbox query |
-| `bbox` + `filter` together | the connection **dies** | sends only the bbox |
+| `bbox` + `filter` together | the connection **dies** | sends only the bbox, or only the filter (`fetch_where`) |
+| a filter value with `<` or `&` | HTTP **502** | escapes the value |
+| FWI for a day before 31 May 2024 | the capabilities say 2018, the answer is a raster of **zeros** | returns `None`; `FIRST_DAY` records the date |
 | camelCase WFS parameters | **refused** by MapServer's WFS 1.1.0 | sends lowercase keys |
 | `ecmwf007.fwi` (the layer in the EFFIS docs) | `LayerNotDefined` | uses `mf010.<component>` |
 | WMS 1.3.0 with lon/lat bbox order | the wrong region, quietly | swaps to lat/lon for you |
 | any error | HTTP **200** with an XML body | raises `EffisError` with the code and message |
 | FWI for a day past the forecast | HTTP 200 with a raster of **zeros** | returns `None` |
+| a date filter on a shapefile download | the column is `FIREDATE` in one archive and `initialdat` in the other: the DBF format **cuts names at 10 characters** | matches the column whatever its case, and knows the cut name |
 
 The last one is the dangerous one:
 
@@ -287,6 +295,90 @@ polygon with properties like:
 
 <sub>Both figures come from a single `fetch_perimeters` call: one bounding box
 returned 924 perimeters spanning 2012 to 2026.</sub>
+
+### Two layers, two questions
+
+The same server publishes burnt areas twice, and they are not the same data.
+Measured on one box (Basilicata and its surroundings) on 28 November 2026:
+
+- **`nrt.ba.poly`** at `/gwis`, the default: 933 perimeters from 2012, the
+  smallest of 73 ha, median 207 ha. An id, two dates and the area. It answers
+  *how much burnt, and since when*: the long series of the larger fires.
+- **`ms:modis.ba.poly`** at `/effis` (`MODIS_LAYER`, `EFFIS_WFS_URL`): 843
+  perimeters from 2016, median 22 ha, 499 of them under 30 ha. It names the
+  municipality and the province, says what land cover burnt and how much of it
+  was Natura 2000. It answers *where, and what burnt*.
+
+**They do not count the same fires.** On the same box in 2026: 158 perimeters
+and 50,277 ha in `nrt.ba.poly`, 203 perimeters and 15,488 ha in
+`ms:modis.ba.poly`. Only 62 of the 203 touch a perimeter of the other layer
+that started within five days; 99 of the 158 touch none at all, one of them
+of 882 ha. Where both map a fire they rarely agree on its size: 3,455 ha
+against 4,271 for the largest.
+
+**The larger total is not more fire.** `nrt.ba.poly` lists heat that is not
+burnt vegetation. On the summit of Etna it has 255 perimeters from 2012 to
+2026, 135,917 ha in all; the largest, 8,924 ha, is dated 16 February 2021, in
+the middle of winter and of an eruption. `ms:modis.ba.poly` has 6 fires
+there, on the wooded slopes. Stromboli: 18 perimeters against 3. Over Italy
+in 2026, 635 perimeters of `nrt.ba.poly` in the South and Sardinia, 187,029
+ha, touch no perimeter of the other layer. The other way round, the richer
+layer has 1,501 fires that `nrt.ba.poly` lacks, but small ones: median 8 ha.
+
+So for *how much vegetation burnt, and where*, read `MODIS_LAYER`.
+`nrt.ba.poly` stays the default of `fetch_perimeters` because it is what the
+library always read and the only one that reaches back to 2012: use it
+knowing that it counts lava. Nobody at EFFIS confirmed how it is built; this
+is what its rows show. A number must always say which layer it comes from.
+
+The richer layer is also a record that changes. Its last update follows the
+fire by a median of 5 days, and by 534 days at the 90th percentile: past
+seasons are reprocessed. A number read today can differ next year.
+
+```python
+from effis_client import EFFIS_WFS_URL, MODIS_LAYER, burnt_by_year, in_municipality
+
+result = await fetch_perimeters(
+    client,
+    (16.4, 40.5, 16.8, 40.8),
+    start=date(2016, 1, 1),
+    end=date(2026, 12, 31),
+    url=EFFIS_WFS_URL,
+    layer=MODIS_LAYER,
+)
+matera = in_municipality(result.features, "Matera")  # 5 fires
+burnt_by_year(matera)
+# {2020: YearTotal(fires=1, area_ha=129.0), 2023: YearTotal(fires=1, area_ha=160.0),
+#  2024: YearTotal(fires=1, area_ha=16.0),  2026: YearTotal(fires=2, area_ha=116.0)}
+```
+
+A year that is missing has no fire *in the layer*: before 2016 that is not the
+same as no fire.
+
+No box is needed for a municipality: the server filters by name.
+
+```python
+result = await effis_client.fetch_where(
+    client, {"COMMUNE": "Matera"}
+)  # the same 5 fires, one second
+```
+
+The name is exact, capitals included. An empty answer means "no fire listed,
+or a different spelling", never "no fire".
+
+### How much to trust a list
+
+```python
+effis_client.trust(result.features)
+# Trust(perimeters=843, first_year=2016, newest_fire=date(2026, 10, 18), smallest_ha=1.0,
+#       median_ha=22.0, under_30_ha_share=0.589, revised=843,
+#       revision_median_days=5, revision_p90_days=534)     # the Basilicata box
+```
+
+EFFIS states that fires under about 30 ha are mapped only in part: 59 % of
+the perimeters of that box are under it. What `trust` cannot say is how many
+fires are missing. For the small fires of Italy the regional registers of
+burnt areas are the reference.
 
 ### Why dates are filtered locally
 
@@ -372,6 +464,23 @@ EFFIS classifies FWI into danger classes; for reference:
 |---|---|---|---|---|---|---|
 | Danger | very low | low | moderate | high | very high | extreme |
 
+### The official danger classes
+
+```python
+effis_client.danger_class(30.5)  # 'High'
+```
+
+Six classes with fixed thresholds, the same over all of Europe: `Low` below
+11.2, `Moderate`, `High` from 21.3, `Very High` from 38, `Extreme` from 50,
+`Very Extreme` from 70 (the EFFIS technical background page, read on 28
+November 2026). A value on a boundary belongs to the higher class. They are
+classes of the weather: they say nothing of what can burn at a place, and
+they are not an alert.
+
+At Matera, reading every third day from June to October 2026 (51 days): 15
+days Very High, 14 High, 10 Extreme, 7 Very Extreme, 3 Low, 2 Moderate; the
+highest FWI was 77.0 on 30 August.
+
 ### What the WMS accepts
 
 - **Days:** any past day, today and the next two. Beyond that you get the
@@ -383,6 +492,68 @@ EFFIS classifies FWI into danger classes; for reference:
   non-finite pixel, are left out of the result dict.
 
 ---
+
+## Facts for an assistant, and the context of a fire
+
+A language model asked "how much burnt in Matera?" answers with a number,
+whether it has one or not. `Facts` gives it the number, with its source. The
+rule of every AI feature here: **the numbers come from the data; a model may
+explain them, never invent them.** Nothing in the library calls a model.
+
+```python
+facts = effis_client.Facts(client)
+await facts.burnt_areas(municipality="Matera")  # years, largest fire, land cover, trust
+await facts.danger(16.6043, 40.6664)  # today and the next two days
+await facts.fire_context_of("740998")  # one fire and the eight days before it
+```
+
+The **fire context** joins the two halves of the library. For the fire that
+started near Matera on 13 September 2026 (67 ha): the official FWI at the
+centre of the perimeter was Very High from 6 to 9 September (43.5 to 48.7),
+Extreme on the 10th (59.7), High on the 11th, Low on the 12th (7.8) and High
+again on the day of the fire (30.5). The sheet says which day each value is
+for, when it was read, and that it made 22 requests.
+
+Its limits are in the sheet too. The rasters start on 31 May 2024: for the
+fire of 23 August 2020 all eight days are "not available", never zero. The
+FWI is a model run on a weather forecast and is revised. And the danger of
+the weather does not explain a fire by itself.
+
+`check_text(text, facts)` lists the numbers of a text that are not in the
+facts. It catches an invented number, not a true one said of the wrong thing:
+on the faithfulness set, an answer with 3 wrong numbers out of 6 passes it,
+because all three are somewhere in the sheet. See the
+[benchmark](https://agentengineering.it/effis-client/benchmark/).
+
+```bash
+claude mcp add effis-client -- uvx --from "effis-client[mcp]" effis-client mcp
+```
+
+The MCP server has three tools: `burnt_areas`, `fire_danger`, `fire_context`.
+
+## The page of a municipality
+
+```bash
+docker compose up     # http://localhost:3006
+```
+
+<p align="center">
+<img src="https://raw.githubusercontent.com/agent-engineering-studio/effis-client/main/docs/images/demo-comune.png" alt="The page for the municipality of Matera: the official fire danger of three days, burnt hectares per year from 2016 to 2026, a map of the perimeters, the list of five fires with what burnt, and how far to trust the list" width="640">
+</p>
+
+Narrow on purpose: what EFFIS publishes about one place. No satellite
+hotspots, no risk for the place, no alert. Set the municipality in `.env`
+(`EFFIS_CLIENT_PLACE`, exactly as EFFIS writes it). For a public body:
+[Per un ente pubblico](https://agentengineering.it/effis-client/riuso/).
+
+| With uv | With Docker | What |
+|---|---|---|
+| `make demo` | `docker compose up` | the page, port 3006 |
+| `make mcp` | `docker compose --profile mcp up mcp` | the MCP server over HTTP, port 8771 |
+| `make lab` | `docker compose --profile notebooks up notebooks` | the notebooks, port 8884 |
+| `uv run effis-client --help` | `docker compose run --rm cli --help` | the command line |
+
+`make help` lists every target.
 
 ## Cookbook
 
@@ -524,7 +695,13 @@ All names are importable from the package root.
 | `parse_perimeters(content, *, start, end, max_features)` | pure | Parse a response body; raises `EffisError` on non-GeoJSON |
 | `feature_date(feature)` | pure | The fire's start `date`, or `None` |
 | `perimeter_attributes(feature)` | pure | `PerimeterAttributes` of one feature, read from whichever field the WFS layer or a bulk file uses |
-| `PerimeterAttributes` | frozen dataclass | `id: str \| None`, `fire_date: date \| None`, `area_ha: float \| None`, `country: str \| None`, `province: str \| None` |
+| `PerimeterAttributes` | frozen dataclass | `id`, `fire_date`, `area_ha`, `country`, `province`; on the richer layer also `municipality`, `final_date`, `last_update`, `land_cover: dict[str, float]` (percent), `natura2000_pct` |
+| `in_municipality(features, name)` | pure | The features EFFIS assigns to a municipality (richer layer only) |
+| `burnt_by_year(features)` | pure | `{year: YearTotal(fires, area_ha)}`; a year with no fire is absent, not zero |
+| `fetch_where(client, equals, *, start, end, url=EFFIS_WFS_URL, layer=MODIS_LAYER, max_features=5000)` | `async` | Perimeters whose properties have these values: `{"COMMUNE": "Matera"}`, `{"id": "740998"}` |
+| `where_params(equals, *, layer, max_features)` | pure | Query parameters of that request, values escaped |
+| `trust(features)` / `Trust` | pure | How far a list reaches: first year, smallest fire, revisions |
+| `EFFIS_WFS_URL`, `MODIS_LAYER`, `MODIS_FIRST_YEAR`, `LAND_COVER_FIELDS` | constants | `…/effis`, `"ms:modis.ba.poly"`, `2016`, the land-cover columns and their names |
 | `WFS_URL`, `LAYER`, `DEFAULT_MAX_FEATURES` | constants | `…/gwis`, `"nrt.ba.poly"`, `5000` |
 
 ### Fire Weather Index
@@ -536,8 +713,21 @@ All names are importable from the package root.
 | `check_tiff(content_type, body)` | pure | Return the body if it is a GeoTIFF, else raise `EffisError` |
 | `sample_fwi(tiff, points)` | pure | Sample the raster under each point; `None` if all zeros; `EffisError` if the bytes are not a readable raster (needs `[raster]`) |
 | `fwi_chain(samples)` | pure | Regroup `{component: sample_fwi result}` of one day as `{(lon, lat): {component: value}}`, dropping sea pixels (FFMC of zero) |
+| `outlook_days(today)` | pure | The days the service has a forecast for: `today` and the next two |
+| `danger_class(fwi)` | pure | The official EFFIS class: `Low` below 11.2, `Moderate`, `High` from 21.3, `Very High` from 38, `Extreme` from 50, `Very Extreme` from 70 |
+| `DANGER_CLASSES`, `DangerClass`, `OUTLOOK_DAYS` | constants / type | The six classes with the FWI each starts at; `2` |
+| `FIRST_DAY` | constant | `date(2024, 5, 31)`: the first day the rasters have data, as measured |
 | `COMPONENTS`, `Component` | constants / type | `("fwi", "ffmc", "dmc", "dc", "isi", "bui")` and its `Literal` |
 | `WMS_URL` | constant | `…/effis` |
+
+### Facts, checks and the command line
+
+| Name | Kind | Description |
+|---|---|---|
+| `Facts(client, *, clock, max_features)` | class | `burnt_areas`, `danger`, `fire_context`, `fire_context_of`, `fire`, `perimeters`: plain dictionaries with source, time of reading and request count (`danger` and the contexts need `[raster]`) |
+| `check_text(text, facts)` / `numbers(text)` | pure | The numbers of a text that are not in the facts |
+| `effis_client.mcp_server.create_server()` | function | The MCP server (extra `mcp`) |
+| `effis-client` | command | `perimeters`, `years`, `danger`, `context`, `check`, `mcp` |
 
 ### Bulk shapefile archives
 
@@ -547,7 +737,7 @@ Needs the `bulk` extra.
 |---|---|---|
 | `read_shapefile_zip(payload)` | pure | The features of a zipped EFFIS shapefile as GeoJSON dicts in EPSG:4326 |
 | `filter_features(features, *, bbox=None, start=None, end=None, date_fields=BULK_DATE_FIELDS)` | pure | Keep the features started in `[start, end]` that intersect `bbox`; undated features are dropped when a date bound is given |
-| `BULK_DATE_FIELDS` | constant | `("firedate", "date")` |
+| `BULK_DATE_FIELDS` | constant | `("firedate", "date", "initialdate", "initialdat")`, matched without regard to case |
 
 ### Conventions
 
@@ -616,11 +806,15 @@ These are directions, not promises. Each one is a good first contribution, and
 an issue to discuss it is welcome before a pull request.
 
 - [ ] A synchronous wrapper for scripts and notebooks
-- [ ] Other EFFIS layers: active-fire hotspots, fire danger forecasts
+- [x] The richer burnt-area layer `ms:modis.ba.poly` (municipality, last update, land cover burnt)
+- [x] A fire danger outlook for today and the next two days
+- Not planned: active-fire hotspots. The EFFIS hotspot layers are the FIRMS detections, served by [firms-client](https://github.com/agent-engineering-studio/firms-client)
 - [ ] Optional GeoPandas / xarray helpers behind extras
-- [ ] A small CLI: `effis perimeters --bbox ... --since 2021 > fires.geojson`
+- [x] A command line: `effis-client perimeters --bbox ... --since 2021 > fires.geojson`
 - [ ] Recorded-response test helpers for downstream projects
-- [ ] A gallery of example notebooks
+- [x] Example notebooks (`notebooks/`)
+- [ ] A fire context that reaches before 31 May 2024, from another source of the FWI
+- [ ] A model's answers on the faithfulness set (today: hand-written answers only)
 
 Have another idea? [Open an issue](https://github.com/agent-engineering-studio/effis-client/issues/new).
 
