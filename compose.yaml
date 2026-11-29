@@ -1,13 +1,11 @@
 # effis-client on this machine, with nothing to install but Docker.
 #
 #   docker compose up                              the page, on http://localhost:3006
-#   docker compose --profile mcp up mcp            the MCP server, on http://localhost:8771/mcp
 #   docker compose --profile notebooks up notebooks   the notebooks, on http://localhost:8884
 #   docker compose run --rm cli --help             the command line
 #   docker compose run --rm python                 Python, with effis_client to import
 #
 #   EFFIS_CLIENT_PORT            the port of the page (default 3006)
-#   EFFIS_CLIENT_MCP_PORT        the port of the MCP server (default 8771)
 #   EFFIS_CLIENT_NOTEBOOKS_PORT  the port of the notebooks (default 8884)
 #   EFFIS_CLIENT_PLACE, EFFIS_CLIENT_PROVINCE, EFFIS_CLIENT_LAT, EFFIS_CLIENT_LON,
 #   EFFIS_CLIENT_TITLE           the municipality the page is about. See .env.example.
@@ -37,18 +35,6 @@ services:
       EFFIS_CLIENT_TITLE: ${EFFIS_CLIENT_TITLE:-}
     ports:
       - "${EFFIS_CLIENT_PORT:-3006}:3006"
-    restart: unless-stopped
-
-  # The facts as tools for an assistant, over HTTP.
-  mcp:
-    <<: *effis
-    container_name: effis-client-mcp
-    profiles: [mcp]
-    command: ["effis-client", "mcp", "--http", "--host", "0.0.0.0", "--port", "8771"]
-    healthcheck:
-      disable: true
-    ports:
-      - "${EFFIS_CLIENT_MCP_PORT:-8771}:8771"
     restart: unless-stopped
 
   # The example notebooks, in JupyterLab. No token: it listens on this machine only.

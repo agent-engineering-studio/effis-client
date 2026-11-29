@@ -1,5 +1,4 @@
-# effis-client with every extra: the library, the command line, the MCP server
-# and the demo (demo/api.py and the page in demo/web).
+# effis-client with every extra: the library, the command line and the demo (demo/api.py and the page in demo/web).
 #
 #   docker compose up            the demo, on http://localhost:3006
 #   docker build -t effis-client:local .
@@ -30,7 +29,7 @@ COPY src src
 RUN uv sync --locked --no-dev --all-extras --group demo --group examples --no-editable
 
 # Fail the build, not the first run, if a system library is missing.
-RUN python -c "import rasterio, shapely, pyogrio, mcp, starlette, uvicorn, effis_client"
+RUN python -c "import rasterio, shapely, pyogrio, starlette, uvicorn, effis_client"
 
 COPY demo demo
 COPY notebooks notebooks
@@ -40,7 +39,7 @@ RUN useradd --create-home effis && mkdir /data && chown -R effis /data /app/note
 USER effis
 VOLUME /data
 
-EXPOSE 3006 8771 8884
+EXPOSE 3006 8884
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3006/api/health', timeout=4)"]
 

@@ -66,7 +66,8 @@ La pagina non usa dati personali, non ha accessi e non salva niente.
 
 Nessun modello viene chiamato, né dalla pagina né dalla libreria. La regola è
 una: i numeri vengono dai dati. La libreria offre i numeri come «fatti» con
-la loro fonte (un server MCP per gli assistenti) e un controllo,
+la loro fonte (funzioni Python che un assistente può chiamare, con le
+regole per scrivere la risposta) e un controllo,
 `effis-client check`, che dice se i numeri di un testo sono quelli dei dati.
 Un assistente può spiegare un numero; non può inventarlo, e il controllo lo
 dice. Il limite è misurato: il controllo vede un numero inventato, non un

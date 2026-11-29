@@ -36,13 +36,13 @@ SUMMARY = (
     "the land cover that burnt and the date of the last revision, and the official Fire "
     "Weather Index from its WMS as numbers, with the official danger classes. It handles the "
     "traps of the MapServer behind them, says how far a list of perimeters reaches, and adds "
-    "facts for an assistant (an MCP server, a check of the numbers of a text), a command "
-    "line and a page for a municipality."
+    "facts for an assistant (sourced answers, the rules for wording them, a check of the "
+    "numbers of a text), a command line and a page for a municipality."
 )
 
 NOTES = """\
 - Install: `pip install effis-client` (extras: `raster` for the FWI, `bulk` for shapefile
-  archives, `mcp` for the MCP server). Python 3.12+. No account and no key: the data are
+  archives). Python 3.12+. No account and no key: the data are
   open (CC BY 4.0, credit EFFIS, Copernicus Emergency Management Service).
 - `None`, `"available": false` and an absent year mean "no data", never zero and never
   "no fire" or "low danger".
@@ -59,7 +59,7 @@ DESCRIPTIONS = {
     "index.md": "the guide: what EFFIS publishes, quick start, the traps of the service, the "
     "two burnt-area layers, the FWI chain, a cookbook, the API at a glance",
     "examples.md": "four notebooks on real fires, the page for a municipality (Docker or uv), "
-    "the command line and the MCP server",
+    "the command line and the Python functions for an assistant",
     "benchmark.md": "saved answers of the service where the right reading is known, how the "
     "library and a plain script score, and the faithfulness set for texts",
     "riuso.md": "in Italian, for a public body: the page of a municipality and its variables, "

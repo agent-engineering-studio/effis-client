@@ -1,6 +1,6 @@
 [project]
 name = "effis-client"
-version = "0.3.0"
+version = "0.4.0"
 description = "Client for the public EFFIS services: burnt-area perimeters and official FWI rasters"
 readme = "README.md"
 keywords = ["effis", "copernicus", "wildfire", "burnt area", "fire weather index", "fwi", "wfs", "wms", "mapserver"]
@@ -30,12 +30,6 @@ raster = [
     "numpy>=2.0",
     "rasterio>=1.4",
 ]
-# The MCP server (effis-client mcp): the protocol, and what its tools read with.
-mcp = [
-    "mcp>=2.3",
-    "numpy>=2.0",
-    "rasterio>=1.4",
-]
 bulk = [
     "geopandas>=1.0",
     "pyogrio>=0.10",
@@ -56,7 +50,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "mcp>=2.3",
     "mypy>=1.13",
     "pytest>=8.3",
     "numpy>=2.0",

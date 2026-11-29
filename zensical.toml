@@ -26,7 +26,6 @@ nav = [
     { "How much to trust" = "api/trust.md" },
     { "Facts for an assistant" = "api/facts.md" },
     { "Checking a text" = "api/check.md" },
-    { "MCP server" = "api/mcp.md" },
     { "Command line" = "api/cli.md" },
     { "Errors" = "api/errors.md" },
   ] },

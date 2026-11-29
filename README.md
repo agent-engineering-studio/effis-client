@@ -79,9 +79,9 @@ so your analysis does not inherit them.
 | 🪶 **Tiny footprint** | One required dependency (`httpx`); `numpy` + `rasterio` only if you sample FWI rasters |
 | ✅ **Production quality** | `mypy --strict`, 100 % test coverage, `py.typed`, trusted publishing to PyPI |
 | 🏛️ **A page for a municipality** | Burnt hectares year by year, the map, what burnt and today's official danger class, with Docker alone: `docker compose up` |
-| 🧮 **Facts, not guesses** | `Facts` answers as plain dictionaries with the layer, the time of reading and the request count; an MCP server serves them; `check_text` refuses a number that is not in them |
+| 🧮 **Facts, not guesses** | `Facts` answers as plain dictionaries with the layer, the time of reading and the request count; `ANSWER_RULES` says how to word them; `check_text` refuses a number that is not in them |
 | 📏 **How much to trust** | `trust()` says how far a list reaches: first year, smallest fire mapped, how long a row is still revised |
-| ⌨️ **A command line** | `effis-client years --municipality Matera`, `danger`, `context`, `perimeters`, `check`, `mcp` |
+| ⌨️ **A command line** | `effis-client years --municipality Matera`, `danger`, `context`, `perimeters`, `check` |
 | 🔓 **Free and open** | Apache-2.0 code, CC BY 4.0 data, no credentials anywhere |
 
 ## Install
@@ -90,7 +90,6 @@ so your analysis does not inherit them.
 pip install effis-client           # burnt-area perimeters
 pip install "effis-client[raster]" # + Fire Weather Index sampling (numpy, rasterio)
 pip install "effis-client[bulk]"   # + bulk shapefile archives (geopandas, pyogrio, shapely)
-pip install "effis-client[mcp]"    # + the MCP server for assistants: effis-client mcp
 ```
 
 With [uv](https://docs.astral.sh/uv/):
@@ -525,11 +524,16 @@ on the faithfulness set, an answer with 3 wrong numbers out of 6 passes it,
 because all three are somewhere in the sheet. See the
 [benchmark](https://agentengineering.it/effis-client/benchmark/).
 
-```bash
-claude mcp add effis-client -- uvx --from "effis-client[mcp]" effis-client mcp
-```
+For an assistant, the library has no server of its own: whoever builds one
+wraps each call in one line, gives the model `ANSWER_RULES` as its
+instructions, and turns errors into words with `explain_error`:
 
-The MCP server has three tools: `burnt_areas`, `fire_danger`, `fire_context`.
+```python
+from effis_client import ANSWER_RULES, bbox_from, explain_error
+
+await facts.burnt_areas(bbox=bbox_from(west=16.4, south=40.5, east=16.8, north=40.8))
+await facts.danger(16.6043, 40.6664, day="2026-08-14")  # a date or its ISO text
+```
 
 ## The page of a municipality
 
@@ -549,7 +553,6 @@ hotspots, no risk for the place, no alert. Set the municipality in `.env`
 | With uv | With Docker | What |
 |---|---|---|
 | `make demo` | `docker compose up` | the page, port 3006 |
-| `make mcp` | `docker compose --profile mcp up mcp` | the MCP server over HTTP, port 8771 |
 | `make lab` | `docker compose --profile notebooks up notebooks` | the notebooks, port 8884 |
 | `uv run effis-client --help` | `docker compose run --rm cli --help` | the command line |
 
@@ -726,8 +729,10 @@ All names are importable from the package root.
 |---|---|---|
 | `Facts(client, *, clock, max_features)` | class | `burnt_areas`, `danger`, `fire_context`, `fire_context_of`, `fire`, `perimeters`: plain dictionaries with source, time of reading and request count (`danger` and the contexts need `[raster]`) |
 | `check_text(text, facts)` / `numbers(text)` | pure | The numbers of a text that are not in the facts |
-| `effis_client.mcp_server.create_server()` | function | The MCP server (extra `mcp`) |
-| `effis-client` | command | `perimeters`, `years`, `danger`, `context`, `check`, `mcp` |
+| `ANSWER_RULES` | constant | The rules for wording an answer from the facts: the instructions to give a model |
+| `bbox_from(west=None, south=None, east=None, north=None)` | pure | A box from four separate edges, `None` if none is given, `ValueError` if only some are |
+| `explain_error(exc)` | pure | What a refusal of the library means, in words a reader can act on; `None` for a bug |
+| `effis-client` | command | `perimeters`, `years`, `danger`, `context`, `check` |
 
 ### Bulk shapefile archives
 

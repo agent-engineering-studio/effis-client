@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
+### Removed
+
+- The MCP server (`effis_client.mcp_server`, `effis-client mcp`, the extra of
+  the same name, the Compose service and the `make` target): the library
+  handles data only. A tool server lives elsewhere and calls the functions
+  below, one line per tool.
+
+### Added
+
+- `ANSWER_RULES`: the rules for wording an answer from the facts (the
+  instructions the server gave the model), for whoever builds an assistant or
+  a tool server on these functions.
+- `bbox_from(west, south, east, north)`: a box from four separate edges,
+  `None` when none is given, `ValueError` when only some are or they are
+  out of order.
+- `explain_error(exc)`: what a refusal of the library (`EffisError`,
+  `ValueError`, `httpx.HTTPError`, a missing extra) means, in words; `None`
+  for anything else.
+
+### Changed
+
+- `Facts.danger` takes `day` as a date or as its ISO text (`"2026-08-14"`).
 ## [0.3.0] - 2026-11-28
 
 ### Added
