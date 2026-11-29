@@ -60,7 +60,7 @@ def test_the_package_imports_with_httpx_alone() -> None:
     code = (
         "import sys, effis_client; "
         "print(sorted({m.split('.')[0] for m in sys.modules} & "
-        "{'numpy', 'rasterio', 'geopandas', 'pyogrio', 'shapely', 'pandas', 'mcp'}))"
+        "{'numpy', 'rasterio', 'geopandas', 'pyogrio', 'shapely', 'pandas'}))"
     )
     loaded = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True

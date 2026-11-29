@@ -110,27 +110,13 @@ def test_check_a_text_against_its_facts(tmp_path: Path, capsys: pytest.CaptureFi
     assert capsys.readouterr().err.strip() == "numbers that are not in the facts: 500"
 
 
-def test_mcp_starts_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
-    started: list[dict[str, Any]] = []
-    monkeypatch.setattr("effis_client.mcp_server.run", lambda **kwargs: started.append(kwargs))
-    assert cli.main(["mcp"]) == 0
-    assert cli.main(["mcp", "--http", "--host", "0.0.0.0"]) == 0
-    assert started == [
-        {"http": False, "host": "127.0.0.1", "port": 8771},
-        {"http": True, "host": "0.0.0.0", "port": 8771},
-    ]
-
-
 def test_a_missing_extra_says_what_to_install(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def gone(_: Any) -> int:
-        raise ImportError("No module named 'mcp'")
+        raise ImportError("No module named 'rasterio'")
 
-    monkeypatch.setattr(cli, "_mcp", gone)
     monkeypatch.setattr(cli, "_danger", gone)
-    assert cli.main(["mcp"]) == 1
-    assert "pip install 'effis-client[mcp]'" in capsys.readouterr().err
     assert cli.main(["danger", "--at", "16.6,40.6"]) == 1
     assert "pip install 'effis-client[raster]'" in capsys.readouterr().err
 

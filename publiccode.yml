@@ -4,8 +4,8 @@ publiccodeYmlVersion: "0"
 name: effis-client
 url: "https://github.com/agent-engineering-studio/effis-client.git"
 landingURL: "https://agentengineering.it/effis-client/"
-releaseDate: "2026-11-28"
-softwareVersion: "0.3.0"
+releaseDate: "2026-11-29"
+softwareVersion: "0.4.0"
 platforms: [web, linux, mac, windows]
 categories: [geographic-information-systems, data-visualization, data-analytics]
 usedBy: []
@@ -37,7 +37,7 @@ description:
       - Per ogni incendio, il pericolo ufficiale degli otto giorni che lo hanno preceduto
       - Quanto fidarsi dell'elenco (da che anno, fino a che dimensione, quando viene rivisto)
       - Pagina per il sito dell'ente con Bootstrap Italia, configurabile con variabili d'ambiente
-      - Libreria Python, riga di comando e server MCP per gli assistenti
+      - Libreria Python e riga di comando; i fatti con la fonte, pronti per un assistente
       - Controllo che i numeri di un testo siano quelli dei dati
     screenshots:
       - docs/images/demo-comune.png
@@ -62,7 +62,7 @@ description:
       - For each fire, the official danger of the eight days that led to it
       - How far to trust the list (from which year, down to which size, when it is revised)
       - A page for the site of a public body, built with Bootstrap Italia, set up by environment variables
-      - Python library, command line and MCP server for assistants
+      - Python library and command line; facts with their source, ready for an assistant
       - A check that the numbers of a text are those of the data
     screenshots:
       - docs/images/demo-comune.png

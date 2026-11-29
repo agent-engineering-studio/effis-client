@@ -1,4 +1,4 @@
-.PHONY: help check lint format typecheck test parity bench build docs notebooks lab init data demo mcp docker down
+.PHONY: help check lint format typecheck test parity bench build docs notebooks lab init data demo docker down
 .DEFAULT_GOAL := help
 
 # A Limen checkout with its virtualenv, for `make parity`. Only read.
@@ -52,11 +52,8 @@ data: ## save today's perimeters and yearly totals of the municipality into ./da
 demo: ## the page of a municipality, on http://localhost:3006 (needs uv)
 	sh scripts/demo.sh
 
-mcp: ## the MCP server over HTTP, on http://localhost:8771/mcp
-	uv run --extra mcp effis-client mcp --http
-
 docker: ## the same page with Docker alone: build the image, run it
 	docker compose up --build
 
 down: ## stop the containers and remove them
-	docker compose --profile tools --profile mcp --profile notebooks down --remove-orphans
+	docker compose --profile tools --profile notebooks down --remove-orphans

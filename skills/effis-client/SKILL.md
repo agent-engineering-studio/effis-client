@@ -20,7 +20,6 @@ everything as plain text: https://agentengineering.it/effis-client/llms-full.txt
 pip install effis-client             # burnt-area perimeters
 pip install "effis-client[raster]"   # + the Fire Weather Index (numpy, rasterio)
 pip install "effis-client[bulk]"     # + shapefile archives (geopandas, pyogrio, shapely)
-pip install "effis-client[mcp]"      # + the MCP server:  effis-client mcp
 ```
 
 Python 3.12 or newer. No account and no key: the data are open (CC BY 4.0,
@@ -109,8 +108,11 @@ Command line: `effis-client years --municipality Matera`,
 `effis-client perimeters --bbox 16.4,40.5,16.8,40.8 > fires.geojson`,
 `effis-client check text.md facts.json`.
 
-MCP: `claude mcp add effis-client -- uvx --from "effis-client[mcp]" effis-client mcp`
-(tools `burnt_areas`, `fire_danger`, `fire_context`).
+For an assistant: `effis.ANSWER_RULES` is the text to give the model that
+words the answer; `effis.bbox_from(west=..., south=..., east=..., north=...)`
+builds a box from four edges; `facts.danger(lon, lat, day="2026-08-14")`
+takes a date or its ISO text; `effis.explain_error(exc)` turns what the
+library refuses into words. The library has no server of its own.
 
 ## Traps the library handles (do not work around it)
 

@@ -11,8 +11,6 @@
   and the official danger of the days that led to it (extra ``raster``).
 * ``effis-client check text.md facts.json``: are all the numbers of a text in
   the facts? For a text written, or rewritten, by someone else.
-* ``effis-client mcp [--http] [--host H] [--port 8771]``: the MCP server
-  (extra ``mcp``).
 
 Every command that asks EFFIS prints JSON and nothing else on standard
 output; errors go to standard error with exit status 1.
@@ -114,11 +112,6 @@ def _parser() -> argparse.ArgumentParser:
     check = commands.add_parser("check", help="are the numbers of a text in the facts?")
     check.add_argument("text", type=Path)
     check.add_argument("facts", type=Path)
-
-    mcp = commands.add_parser("mcp", help="serve the MCP tools")
-    mcp.add_argument("--http", action="store_true", help="over HTTP, not standard input/output")
-    mcp.add_argument("--host", default="127.0.0.1")
-    mcp.add_argument("--port", type=int, default=8771)
     return parser
 
 
@@ -201,17 +194,6 @@ def _check(args: argparse.Namespace) -> int:
     return 0
 
 
-def _mcp(args: argparse.Namespace) -> int:
-    from effis_client.mcp_server import run
-
-    run(http=args.http, host=args.host, port=args.port)
-    return 0
-
-
-#: The extra each command needs, for the hint of a failed import.
-_EXTRA = {"mcp": "mcp", "danger": "raster", "context": "raster"}
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command; the exit status (0: done)."""
     args = _parser().parse_args(argv)
@@ -221,13 +203,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "danger": _danger,
         "context": _context,
         "check": _check,
-        "mcp": _mcp,
     }[args.command]
     try:
         return run(args)
     except ImportError as exc:
-        extra = _EXTRA.get(args.command, "raster")
-        print(f"{exc}: pip install 'effis-client[{extra}]'", file=sys.stderr)
+        print(f"{exc}: pip install 'effis-client[raster]'", file=sys.stderr)
     except (EffisError, OSError, httpx.HTTPError, ValueError) as exc:
         print(f"effis-client: {exc}", file=sys.stderr)
     return 1

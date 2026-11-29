@@ -57,11 +57,22 @@ effis-client check text.md facts.json
 
 ## For an assistant
 
-```bash
-claude mcp add effis-client -- uvx --from "effis-client[mcp]" effis-client mcp
-docker compose --profile mcp up mcp      # over HTTP, http://localhost:8771/mcp
+```python
+import httpx
+from effis_client import ANSWER_RULES, Facts, bbox_from, explain_error
+
+async with httpx.AsyncClient(timeout=60) as client:
+    facts = Facts(client)
+    await facts.burnt_areas(municipality="Matera", since=2021)
+    await facts.burnt_areas(bbox=bbox_from(west=16.4, south=40.5, east=16.8, north=40.8))
+    await facts.danger(16.6043, 40.6664, day="2026-08-14")
+    await facts.fire_context_of("740998")
 ```
 
-Three tools: `burnt_areas`, `fire_danger`, `fire_context`. Every answer names
-the layer it read and when, and how many requests it made. The agent skill is
+Three calls: `Facts.burnt_areas`, `Facts.danger`, `Facts.fire_context_of`.
+Every answer names the layer it read and when, and how many requests it made.
+`ANSWER_RULES` is the text to give the model that words the answer;
+`explain_error(exc)` turns what the library refuses into words it can act on.
+The library has no server of its own: a tool server can wrap each call in one
+line. The agent skill is
 at [`skills/effis-client/SKILL.md`](https://github.com/agent-engineering-studio/effis-client/blob/main/skills/effis-client/SKILL.md).

@@ -4,9 +4,10 @@ A language model asked "how much burnt in Matera?" answers with a number,
 whether it has one or not. :class:`Facts` gives it the number: every answer
 is a plain dictionary, ready for JSON, that names the layer it came from,
 the moment it was read and how far it can be trusted. The model words the
-answer; it does not compute it. This is what the MCP server
-(:mod:`effis_client.mcp_server`) and the ``effis-client`` command serve, and
-it can be used as it is from Python::
+answer; it does not compute it. This is what the ``effis-client`` command
+serves, what an assistant or a tool server can call (with
+:data:`ANSWER_RULES` for whoever words the answer), and it can be used as it
+is from Python::
 
     async with httpx.AsyncClient(timeout=60) as client:
         facts = Facts(client)
@@ -18,6 +19,9 @@ it can be used as it is from Python::
   next two days.
 * :meth:`Facts.fire_context` (:meth:`Facts.fire_context_of` by id): one fire
   and the official danger of the days that led to it.
+* :func:`bbox_from`: a box from four separate edges, or none.
+* :func:`effis_client.errors.explain_error`: what a refusal of the library
+  means, in words a reader can act on.
 
 The rules every answer follows:
 
@@ -96,6 +100,45 @@ PARTIAL: Final = (
     "small fires are missing, and a year with none listed is not a year with no fire"
 )
 CENTRE: Final = "the centre of the box that holds the perimeter"
+
+ANSWER_RULES: Final[str] = """\
+Burnt areas and official fire danger in Europe, from the open services of the
+European Forest Fire Information System (EFFIS).
+
+Rules for whoever answers with these functions (Facts.burnt_areas,
+Facts.danger, Facts.fire_context_of):
+
+- Every number you give must come from a result of these functions. Do not
+  estimate, add up, average or extrapolate numbers yourself.
+- Say where a number comes from: each result has the layer and the time it
+  was read under "source", and each day of fire danger its own "read_at".
+- "available": false means EFFIS has no raster for that day. "on_land": false
+  means the point falls on the sea mask. In both cases the value is null: it
+  is not zero and it is not low danger. Say it is not available.
+- A year that is not listed has no fire in the layer. That is not the same
+  as no fire: the layer starts in the year under "trust.first_year", and
+  EFFIS maps fires under about 30 ha only in part.
+- Hectares are the ones EFFIS states. Rows are revised after the fire
+  ("last_update"): a number can change later.
+- The danger class is the official EFFIS class of the weather (Low,
+  Moderate, High, Very High, Extreme, Very Extreme), with the same thresholds
+  over all of Europe. It says nothing of what can burn at a place. It is not
+  an alert and not a risk for a place.
+- The FWI of a day is a model run on a weather forecast and is revised: a
+  value read today for a past day can differ from the one published then.
+- "rank" in Facts.fire_context_of compares a fire with the others of its
+  municipality that are in the box that was read: say "among the fires EFFIS
+  lists there".
+- For danger to people, point to the regional civil protection and to 112.
+
+Data: EFFIS, Copernicus Emergency Management Service, CC BY 4.0.
+"""
+"""The rules for wording an answer from :class:`Facts`.
+
+Meant for whoever builds an assistant or a tool server on these functions:
+give it to the model as its instructions, so that it quotes the numbers of
+the facts and nothing else, and says what a missing value means.
+"""
 
 
 def stamp(time: datetime) -> str:
@@ -209,13 +252,19 @@ class Facts:
 
     # ------------------------------------------------------------------ danger
 
-    async def danger(self, lon: float, lat: float, *, day: date | None = None) -> dict[str, Any]:
+    async def danger(
+        self, lon: float, lat: float, *, day: date | str | None = None
+    ) -> dict[str, Any]:
         """The official fire danger at a point on ``day`` and the two days after.
 
-        ``day`` defaults to today (UTC). Each day has the FWI, rounded to
-        0.1, and its official EFFIS class, or says why it has neither.
+        ``day`` is a date or its ISO text (``"2026-08-14"``), today (UTC)
+        when left out; a text that is not a day raises ``ValueError``. Each
+        day has the FWI, rounded to 0.1, and its official EFFIS class, or
+        says why it has neither.
         """
         before = self.requests
+        if isinstance(day, str):
+            day = date.fromisoformat(day)
         first = day or self._clock().date()
         point = (lon, lat)
         days = [await self._day(point, when, ("fwi", "ffmc")) for when in outlook_days(first)]
@@ -389,6 +438,30 @@ class Facts:
         return out
 
 
+def bbox_from(
+    west: float | None = None,
+    south: float | None = None,
+    east: float | None = None,
+    north: float | None = None,
+) -> BBox | None:
+    """A box (west, south, east, north) in degrees from four separate edges.
+
+    For callers that take the edges one by one, as a tool with flat
+    arguments does: ``None`` when no edge is given, the box when all four
+    are, ``ValueError`` when only some are, or when west is not less than
+    east or south not less than north. The result goes to
+    :meth:`Facts.burnt_areas` as ``bbox``.
+    """
+    edges = (west, south, east, north)
+    if all(edge is None for edge in edges):
+        return None
+    if west is None or south is None or east is None or north is None:
+        raise ValueError("a box needs all four edges: west, south, east, north")
+    if not (west < east and south < north):
+        raise ValueError(f"a box is west < east and south < north: {list(edges)}")
+    return (float(west), float(south), float(east), float(north))
+
+
 def centre(feature: dict[str, Any]) -> Point:
     """The centre of the box that holds a perimeter: (lon, lat).
 
@@ -488,4 +561,4 @@ def _rank(
     }
 
 
-__all__ = ["DAYS_BEFORE", "Facts", "box_around", "centre", "stamp"]
+__all__ = ["ANSWER_RULES", "DAYS_BEFORE", "Facts", "bbox_from", "box_around", "centre", "stamp"]

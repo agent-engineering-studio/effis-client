@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import date
 from typing import Any
 
+import httpx
 import pytest
 
-from effis_client import EffisError, Facts, check_text
+import effis_client
+from effis_client import ANSWER_RULES, EffisError, Facts, bbox_from, check_text, explain_error
 from effis_client.facts import box_around, centre, stamp
 from tests.conftest import BOX, MATERA, MODIS, NOW, SEA, Effis
 
@@ -267,3 +270,46 @@ def test_close_points_share_a_raster() -> None:
 
 def test_times_are_written_in_utc_to_the_minute() -> None:
     assert stamp(NOW) == "2026-11-01T09:30Z"
+
+
+def test_a_day_can_be_given_as_iso_text(effis: Effis) -> None:
+    answer = run(facts(effis).danger(*MATERA, day="2026-11-01"))
+    assert answer["days"][0]["day"] == "2026-11-01"
+    assert answer["days"][0]["class"] == "Low"
+    assert answer["requests"] == 6
+    with pytest.raises(ValueError, match="Invalid isoformat"):
+        run(facts(effis).danger(*MATERA, day="tomorrow"))
+
+
+def test_a_box_from_four_edges(effis: Effis) -> None:
+    assert bbox_from() is None
+    box = bbox_from(west=16.4, south=40.5, east=16.8, north=40.8)
+    assert box == (16.4, 40.5, 16.8, 40.8)
+    assert run(facts(effis).burnt_areas(bbox=box))["fires"] == 6
+    with pytest.raises(ValueError, match="all four edges"):
+        bbox_from(west=16.4, south=40.5)
+    with pytest.raises(ValueError, match="west < east"):
+        bbox_from(16.8, 40.5, 16.4, 40.8)
+
+
+def test_what_the_library_refuses_is_explained_in_words(effis: Effis) -> None:
+    with pytest.raises(EffisError) as unknown:
+        run(facts(effis).fire_context_of("999"))
+    assert "no fire '999'" in (explain_error(unknown.value) or "")
+    for exc, said in [
+        (EffisError("LayerNotDefined"), "LayerNotDefined"),
+        (ValueError("not a day"), "not a day"),
+        (httpx.ConnectError("no route"), r"did not answer .*try again in a minute"),
+        (ImportError("No module named 'rasterio'"), r"pip install 'effis-client\[raster\]'"),
+    ]:
+        assert re.search(said, explain_error(exc) or "")
+    assert explain_error(KeyError("bug")) is None
+
+
+def test_the_answer_rules_forbid_inventing_numbers() -> None:
+    rules = " ".join(ANSWER_RULES.split())
+    assert "must come from a result of these functions" in rules
+    assert "not zero" in rules
+    assert "not an alert" in rules
+    assert "Facts.fire_context_of" in rules
+    assert effis_client.ANSWER_RULES is ANSWER_RULES

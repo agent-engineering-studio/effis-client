@@ -1,6 +1,6 @@
 """How faithfully a text quotes the facts: numbers invented, swapped, rounded the wrong way.
 
-The tools of the MCP server answer with facts (:class:`effis_client.facts.Facts`);
+The functions an assistant calls answer with facts (:class:`effis_client.facts.Facts`);
 a model turns them into words. :func:`effis_client.check_text` refuses a
 number that is nowhere in the facts. It cannot see a number that *is* in the
 facts but is said of the wrong thing: the hectares of 2020 given for 2023, the
@@ -9,8 +9,8 @@ highest FWI of the week given as the FWI of the day. This set measures that.
     uv run python -m benchmarks.faithful            # the table
     uv run python -m benchmarks.faithful --check    # CI: the hand answers score as written
 
-**The set** (``faithful.json``). Each case is a question, the tool that
-answers it, and the facts the tool gave, recorded once. Then the answers: a
+**The set** (``faithful.json``). Each case is a question, the call that
+answers it, and the facts the call gave, recorded once. Then the answers: a
 text, and for every number in it, in order, the fact it is said of (``of``:
 a path into the facts, ``years.1.area_ha``, or ``null`` for a number said of
 nothing in them). Two answers per case are written by hand, one faithful and
