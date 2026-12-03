@@ -73,22 +73,40 @@ in about a second, ``id = 740998`` one fire in 0.4 s).
 ("Matera", not "matera"), and a literal with ``<`` or ``&`` left unescaped is
 a 502: the values are escaped here.
 
+Paging
+------
+
+The server stops at ``maxfeatures``, and the date window is applied here,
+after it: a cut answer would drop fires inside the window without a word.
+:func:`fetch_perimeters` and :func:`fetch_where` therefore page with
+``startindex`` until a page comes back **empty**, not merely short.
+Measured on 2026-12-03: ``nrt.ba.poly`` pages cleanly (20, 20, ... 4, 0),
+but ``ms:modis.ba.poly`` returns short and overlapping pages (16, 16, 19,
+20, ... for pages of 20; 87, 83, 1 for pages of 100, 171 rows for 169
+fires), so a short page is no proof of the end and the pages are merged by
+id. With the default page of 5,000 an ordinary region is one page and one
+empty page: two requests. After ``max_pages`` pages that all added
+something, the result says ``truncated=True``.
+
 No credentials are needed.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any
 from xml.sax.saxutils import escape
 
+from limen_common.geo import BBox
+
 from effis_client.errors import EffisError, describe
 
 if TYPE_CHECKING:
     import httpx
+    from limen_common.http import RetryPolicy
 
 WFS_URL = "https://maps.effis.emergency.copernicus.eu/gwis"
 LAYER = "nrt.ba.poly"
@@ -115,12 +133,18 @@ LAND_COVER_FIELDS: dict[str, str] = {
     "OTHERLC": "other",
 }
 
-#: Server-side cap. Above the largest single-region history measured, so the
-#: local date filter never sees a truncated set.
+#: The page size: what the server is asked for at a time. Above the largest
+#: single-region history measured, so a region is usually one page.
 DEFAULT_MAX_FEATURES = 5000
 
-#: (west, south, east, north) in EPSG:4326 degrees.
-BBox = tuple[float, float, float, float]
+#: How many pages :func:`fetch_perimeters` reads before it calls the result
+#: cut (``truncated=True``): 100,000 perimeters with the default page.
+DEFAULT_MAX_PAGES = 20
+
+#: A box (west, south, east, north) in EPSG:4326 degrees. Since 0.5.0 the one
+#: of ``limen_common.geo``; a plain 4-tuple is still accepted wherever a box
+#: is taken (:data:`BoxLike`).
+BoxLike = BBox | tuple[float, float, float, float]
 
 # `initialdat` is `initialdate` in a shapefile: DBF cuts names at ten characters.
 _DATE_FIELDS = ("initialdate", "initialdat", "firedate", "FIREDATE", "fire_date")
@@ -133,14 +157,19 @@ _AREA_FIELDS = ("area", "area_ha", "AREA_HA", "AREA")
 class Perimeters:
     """The perimeters in the requested window, and how many came back in all.
 
-    ``truncated`` is true when the server returned exactly its cap: the
-    local date filter then worked on a partial set, and a gap would read as
-    "no fires that season". Raise ``max_features`` or shrink the bbox.
+    ``fetched`` counts the distinct perimeters read, before the date window.
+    ``truncated`` is true when the set read may be partial: for one page
+    (:func:`parse_perimeters`) when it holds the whole cap; for a paged read
+    (:func:`fetch_perimeters`) when ``max_pages`` pages all added perimeters
+    and no empty page came. The local date filter then worked on a partial
+    set, and a gap would read as "no fires that season": shrink the bbox or
+    raise ``max_pages``. ``pages`` is how many pages were asked for.
     """
 
     features: list[dict[str, Any]]
     fetched: int
     truncated: bool
+    pages: int = 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,13 +210,17 @@ class YearTotal:
 
 
 def perimeters_params(
-    bbox: BBox,
+    bbox: BoxLike,
     *,
     layer: str = LAYER,
     max_features: int = DEFAULT_MAX_FEATURES,
 ) -> dict[str, str]:
-    """Query parameters of the WFS GetFeature request for ``bbox``."""
-    west, south, east, north = bbox
+    """Query parameters of the WFS GetFeature request for ``bbox``.
+
+    The box is checked (:meth:`limen_common.geo.BBox.of`): a side out of
+    range or upside down raises ``ValueError`` before anything is sent.
+    """
+    west, south, east, north = BBox.of(*bbox)
     return {
         "service": "WFS",
         "version": "1.1.0",
@@ -332,15 +365,7 @@ def parse_perimeters(
     Raises :class:`EffisError` when the body is not a GeoJSON
     FeatureCollection -- MapServer answers 200 with an XML exception report.
     """
-    if not content:
-        return Perimeters(features=[], fetched=0, truncated=False)
-    try:
-        payload = json.loads(content)
-    except ValueError as exc:
-        raise EffisError(f"EFFIS WFS did not return GeoJSON: {describe(content)}") from exc
-    features = (payload.get("features") or []) if isinstance(payload, dict) else None
-    if not isinstance(features, list) or not all(_is_feature(f) for f in features):
-        raise EffisError(f"EFFIS WFS did not return a FeatureCollection: {describe(content)}")
+    features = page_features(content)
     in_window = [f for f in features if _within(f, start, end)]
     return Perimeters(
         features=in_window,
@@ -349,28 +374,98 @@ def parse_perimeters(
     )
 
 
+def page_features(content: bytes | str) -> list[dict[str, Any]]:
+    """The features of one GetFeature answer, unfiltered; ``[]`` for an empty body.
+
+    Raises :class:`EffisError` when the body is not a GeoJSON FeatureCollection.
+    """
+    if not content:
+        return []
+    try:
+        payload = json.loads(content)
+    except ValueError as exc:
+        raise EffisError(f"EFFIS WFS did not return GeoJSON: {describe(content)}") from exc
+    features = (payload.get("features") or []) if isinstance(payload, dict) else None
+    if not isinstance(features, list) or not all(_is_feature(f) for f in features):
+        raise EffisError(f"EFFIS WFS did not return a FeatureCollection: {describe(content)}")
+    return features
+
+
+async def read_pages(
+    get: Callable[[dict[str, str]], Awaitable[bytes]],
+    params: Mapping[str, str],
+    *,
+    start: date,
+    end: date,
+    max_features: int = DEFAULT_MAX_FEATURES,
+    max_pages: int = DEFAULT_MAX_PAGES,
+) -> Perimeters:
+    """Every page of a GetFeature request, merged, then the window ``[start, end]``.
+
+    ``get`` sends one request and returns its body (``b""`` for no
+    content): the caller owns the client, the retries and the count.
+    Pages of ``max_features`` are asked for with ``startindex`` until one
+    is empty or adds no perimeter not seen before; the pages of the richer
+    layer overlap, so a perimeter is kept once, by its id (or its whole
+    content when it has none). After ``max_pages`` pages that all added
+    something the result is ``truncated``.
+    """
+    if max_features < 1 or max_pages < 1:
+        raise ValueError("max_features and max_pages are from 1 up")
+    seen: dict[str, dict[str, Any]] = {}
+    pages = 0
+    truncated = True
+    while pages < max_pages:
+        body = await get(dict(params) | {"startindex": str(pages * max_features)})
+        pages += 1
+        new = 0
+        for feature in page_features(body):
+            key = _key(feature)
+            if key not in seen:
+                seen[key] = feature
+                new += 1
+        if new == 0:
+            truncated = False
+            break
+    features = list(seen.values())
+    return Perimeters(
+        features=[f for f in features if _within(f, start, end)],
+        fetched=len(features),
+        truncated=truncated,
+        pages=pages,
+    )
+
+
 async def fetch_perimeters(
     client: httpx.AsyncClient,
-    bbox: BBox,
+    bbox: BoxLike,
     *,
     start: date,
     end: date,
     url: str = WFS_URL,
     layer: str = LAYER,
     max_features: int = DEFAULT_MAX_FEATURES,
+    max_pages: int = DEFAULT_MAX_PAGES,
+    retry: RetryPolicy | None = None,
 ) -> Perimeters:
     """Fetch the burnt-area perimeters intersecting ``bbox``, started in ``[start, end]``.
 
-    Network and HTTP errors propagate (``httpx.HTTPError``); retries and
-    timeouts are the caller's, through ``client``.
+    Every page is read (see "Paging" in the module): at least two requests,
+    the last one empty. ``max_features`` is the page size.
+
+    ``retry`` applies a ``limen_common.http.RetryPolicy`` to each request
+    (429 and 5xx, transport errors); without it each request is sent once
+    and retries are the caller's, through ``client``. Network and HTTP
+    errors that remain propagate (``httpx.HTTPError``).
     """
-    response = await client.get(
-        url, params=perimeters_params(bbox, layer=layer, max_features=max_features)
+    return await read_pages(
+        _getter(client, url, retry),
+        perimeters_params(bbox, layer=layer, max_features=max_features),
+        start=start,
+        end=end,
+        max_features=max_features,
+        max_pages=max_pages,
     )
-    response.raise_for_status()
-    if response.status_code == 204:
-        return Perimeters(features=[], fetched=0, truncated=False)
-    return parse_perimeters(response.content, start=start, end=end, max_features=max_features)
 
 
 async def fetch_where(
@@ -382,19 +477,49 @@ async def fetch_where(
     url: str = EFFIS_WFS_URL,
     layer: str = MODIS_LAYER,
     max_features: int = DEFAULT_MAX_FEATURES,
+    max_pages: int = DEFAULT_MAX_PAGES,
+    retry: RetryPolicy | None = None,
 ) -> Perimeters:
     """Fetch the perimeters whose properties have the values of ``equals``.
 
     For the richer layer: ``{"COMMUNE": "Matera"}`` is every fire EFFIS
     assigns to Matera, ``{"id": "740998"}`` one fire. The comparison is
     exact and case-sensitive. An empty result is not an error: no fire is
-    listed, or the name is written differently.
+    listed, or the name is written differently. Paged and retried as
+    :func:`fetch_perimeters`.
     """
-    response = await client.get(
-        url, params=where_params(equals, layer=layer, max_features=max_features)
+    return await read_pages(
+        _getter(client, url, retry),
+        where_params(equals, layer=layer, max_features=max_features),
+        start=start,
+        end=end,
+        max_features=max_features,
+        max_pages=max_pages,
     )
-    response.raise_for_status()
-    return parse_perimeters(response.content, start=start, end=end, max_features=max_features)
+
+
+def _getter(
+    client: httpx.AsyncClient, url: str, retry: RetryPolicy | None
+) -> Callable[[dict[str, str]], Awaitable[bytes]]:
+    async def get(params: dict[str, str]) -> bytes:
+        if retry is None:
+            response = await client.get(url, params=params)
+        else:
+            from limen_common.http import send
+
+            response = await send(client, "GET", url, policy=retry, params=params)
+        response.raise_for_status()
+        return b"" if response.status_code == 204 else response.content
+
+    return get
+
+
+def _key(feature: dict[str, Any]) -> str:
+    """What tells two perimeters apart across pages: the id, else the whole feature."""
+    found = perimeter_attributes(feature).id
+    if found is not None:
+        return f"id:{found}"
+    return "json:" + json.dumps(feature, sort_keys=True, default=str)
 
 
 def _first(*values: Any) -> Any:

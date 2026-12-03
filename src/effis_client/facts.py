@@ -30,21 +30,33 @@ The rules every answer follows:
 * a point on the sea mask (an FFMC of zero) is ``"on_land": false``, not a
   calm day;
 * the FWI is a model run on a weather forecast, revised over time: each
-  value says the day it is for and when it was read;
+  value says the day it is for, when it was read, the day of the run it is
+  taken to come from (``issued_at``) and its lead time (``lead_days``);
 * the hectares are the ones EFFIS states, never recomputed;
 * every answer says how many requests it made (``requests``).
 
-Rasters and perimeters are kept in memory for the life of the object, so a
-conversation that asks about one place downloads each raster once.
+Rasters and perimeters are kept in memory, so a conversation that asks
+about one place downloads each raster once. The raster cache is keyed by the
+issue day as well as by the day it is for, so a long-lived object reads a
+day ahead again once a newer run has replaced it, and it holds at most
+``max_rasters`` rasters (the least recently used go first).
+
+Requests go through ``limen_common.http`` (``retry``): 429, 5xx and
+transport errors are tried again with a doubling wait.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+import asyncio
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
-from effis_client.danger import danger_class
+from limen_common.danger import effis_class
+from limen_common.geo import BBox
+from limen_common.http import RetryPolicy, send
+
 from effis_client.errors import EffisError
 from effis_client.fwi import (
     COMPONENTS,
@@ -52,21 +64,24 @@ from effis_client.fwi import (
     WMS_URL,
     Component,
     check_tiff,
+    forecast_issue,
     fwi_params,
     outlook_days,
     sample_fwi,
 )
 from effis_client.perimeters import (
     DEFAULT_MAX_FEATURES,
+    DEFAULT_MAX_PAGES,
     EFFIS_WFS_URL,
     MODIS_FIRST_YEAR,
     MODIS_LAYER,
+    BoxLike,
     Perimeters,
     burnt_by_year,
     in_municipality,
-    parse_perimeters,
     perimeter_attributes,
     perimeters_params,
+    read_pages,
     where_params,
 )
 from effis_client.trust import PARTIAL_UNDER_HA, trust
@@ -74,8 +89,11 @@ from effis_client.trust import PARTIAL_UNDER_HA, trust
 if TYPE_CHECKING:
     import httpx
 
-BBox = tuple[float, float, float, float]
 Point = tuple[float, float]
+
+#: How many rasters a :class:`Facts` keeps: a week of fire context with the
+#: whole chain is 48, so this is a few conversations' worth.
+MAX_RASTERS: Final = 256
 
 #: The days before the start of a fire that :meth:`Facts.fire_context` reads.
 DAYS_BEFORE: Final = 7
@@ -120,12 +138,15 @@ Facts.danger, Facts.fire_context_of):
   EFFIS maps fires under about 30 ha only in part.
 - Hectares are the ones EFFIS states. Rows are revised after the fire
   ("last_update"): a number can change later.
-- The danger class is the official EFFIS class of the weather (Low,
-  Moderate, High, Very High, Extreme, Very Extreme), with the same thresholds
+- The danger class is the official EFFIS class of the weather (low,
+  moderate, high, very high, extreme, very extreme), with the same thresholds
   over all of Europe. It says nothing of what can burn at a place. It is not
   an alert and not a risk for a place.
 - The FWI of a day is a model run on a weather forecast and is revised: a
   value read today for a past day can differ from the one published then.
+  "lead_days" says how far ahead of its run the value is (0 to 2) and
+  "issued_at" the day of that run, as inferred from the reading: a value
+  two days ahead is less sure than one for today.
 - "rank" in Facts.fire_context_of compares a fire with the others of its
   municipality that are in the box that was read: say "among the fires EFFIS
   lists there".
@@ -149,9 +170,13 @@ def stamp(time: datetime) -> str:
 class Facts:
     """The facts about burnt areas and fire danger, as plain dictionaries.
 
-    ``client`` is yours (timeouts, retries, proxies). ``clock`` gives the
-    time of a reading, and through it the day "today" is; the default is the
-    system clock in UTC.
+    ``client`` is yours (timeouts, proxies). ``clock`` gives the time of a
+    reading, and through it the day "today" is; the default is the system
+    clock in UTC. ``retry`` is the ``limen_common.http`` policy around each
+    request (``None``: one try each); ``sleep`` is how it waits, for tests.
+    ``max_features`` is the page size of the perimeters, ``max_pages`` how
+    many pages are read before the list is called cut, ``max_rasters`` how
+    many rasters are kept.
     """
 
     def __init__(
@@ -160,12 +185,23 @@ class Facts:
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         max_features: int = DEFAULT_MAX_FEATURES,
+        max_pages: int = DEFAULT_MAX_PAGES,
+        max_rasters: int = MAX_RASTERS,
+        retry: RetryPolicy | None = RetryPolicy(),  # noqa: B008 - frozen, shared safely
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        if max_rasters < 1:
+            raise ValueError("max_rasters is from 1 up")
         self._client = client
         self._clock = clock
         self._max_features = max_features
+        self._max_pages = max_pages
+        self._max_rasters = max_rasters
+        self._retry = retry
+        self._sleep = sleep
         self._perimeters: dict[str, Perimeters] = {}
-        self._rasters: dict[tuple[date, Component, BBox], bytes] = {}
+        #: (issue day, day, component, box) -> GeoTIFF, least recently used first.
+        self._rasters: OrderedDict[tuple[date, date, Component, BBox], bytes] = OrderedDict()
         #: Requests sent since the object was made.
         self.requests = 0
 
@@ -176,7 +212,7 @@ class Facts:
         *,
         municipality: str | None = None,
         province: str | None = None,
-        bbox: BBox | None = None,
+        bbox: BoxLike | None = None,
         since: int | None = None,
     ) -> dict[str, Any]:
         """Fires and hectares per year in a municipality, or over a box.
@@ -212,8 +248,8 @@ class Facts:
         notes = [PARTIAL]
         if result.truncated:
             notes.append(
-                f"the server answered with its cap of {self._max_features} perimeters: "
-                "the list is cut, ask for a smaller place"
+                f"the list is cut: {result.pages} pages of {self._max_features} perimeters "
+                "were read and the server still had more; ask for a smaller place"
             )
         if municipality is not None and not fires:
             notes.append(
@@ -233,6 +269,7 @@ class Facts:
             "source": self._source(MODIS_LAYER, EFFIS_WFS_URL)
             | {
                 "perimeters_read": result.fetched,
+                "pages": result.pages,
                 "truncated": result.truncated,
                 "layer_first_year": MODIS_FIRST_YEAR,
             },
@@ -341,8 +378,8 @@ class Facts:
     ) -> dict[str, Any]:
         """:meth:`fire_context` of the fire with this id, ranked in its municipality.
 
-        Two requests more than :meth:`fire_context`: the fire, and the fires
-        of its municipality.
+        Four requests more than :meth:`fire_context`: the fire, and the fires
+        of its municipality, each a page and the empty page that ends it.
         """
         before = self.requests
         feature = await self.fire(fire_id)
@@ -357,7 +394,7 @@ class Facts:
         return sheet | {"requests": self.requests - before}
 
     async def perimeters(
-        self, *, municipality: str | None = None, bbox: BBox | None = None
+        self, *, municipality: str | None = None, bbox: BoxLike | None = None
     ) -> list[dict[str, Any]]:
         """The perimeters of a municipality or of a box, as GeoJSON features."""
         if bbox is not None:
@@ -377,7 +414,19 @@ class Facts:
             "licence": "CC BY 4.0, European Forest Fire Information System (EFFIS)",
         }
 
-    async def _read_box(self, bbox: BBox) -> Perimeters:
+    async def _get(self, url: str, params: dict[str, str]) -> httpx.Response:
+        """One request, counted, through the retry policy; HTTP errors raise."""
+        self.requests += 1
+        if self._retry is None:
+            response = await self._client.get(url, params=params)
+        else:
+            response = await send(
+                self._client, "GET", url, policy=self._retry, sleep=self._sleep, params=params
+            )
+        response.raise_for_status()
+        return response
+
+    async def _read_box(self, bbox: BoxLike) -> Perimeters:
         params = perimeters_params(bbox, layer=MODIS_LAYER, max_features=self._max_features)
         return await self._read(params)
 
@@ -388,30 +437,35 @@ class Facts:
     async def _read(self, params: dict[str, str]) -> Perimeters:
         key = params.get("bbox") or params["filter"]
         if key not in self._perimeters:
-            self.requests += 1
-            response = await self._client.get(EFFIS_WFS_URL, params=params)
-            response.raise_for_status()
-            self._perimeters[key] = parse_perimeters(
-                response.content,
+
+            async def page(params: dict[str, str]) -> bytes:
+                response = await self._get(EFFIS_WFS_URL, params)
+                return b"" if response.status_code == 204 else response.content
+
+            self._perimeters[key] = await read_pages(
+                page,
+                params,
                 start=OLDEST_FIRE,
                 end=self._clock().date(),
                 max_features=self._max_features,
+                max_pages=self._max_pages,
             )
         return self._perimeters[key]
 
     async def _sample(self, point: Point, day: date, component: Component) -> float | None:
         """The value under the point, ``None`` when the day has no raster."""
         bbox = box_around(point)
-        key = (day, component, bbox)
-        if key not in self._rasters:
-            self.requests += 1
-            response = await self._client.get(
-                WMS_URL, params=fwi_params(day, bbox, component=component)
-            )
-            response.raise_for_status()
+        issued = forecast_issue(day, self._clock().date()).issued_on
+        key = (issued, day, component, bbox)
+        if key in self._rasters:
+            self._rasters.move_to_end(key)
+        else:
+            response = await self._get(WMS_URL, fwi_params(day, bbox, component=component))
             self._rasters[key] = check_tiff(
                 response.headers.get("content-type", ""), response.content
             )
+            while len(self._rasters) > self._max_rasters:
+                self._rasters.popitem(last=False)
         values = sample_fwi(self._rasters[key], [point])
         return None if values is None else values.get(point)
 
@@ -420,7 +474,14 @@ class Facts:
     ) -> dict[str, Any]:
         """One day at a point: the FWI and its class, or why there is none."""
         read = {c: await self._sample(point, day, c) for c in components}
-        out: dict[str, Any] = {"day": day.isoformat(), "read_at": stamp(self._clock())}
+        now = self._clock()
+        issue = forecast_issue(day, now.date())
+        out: dict[str, Any] = {
+            "day": day.isoformat(),
+            "read_at": stamp(now),
+            "issued_at": issue.issued_on.isoformat(),
+            "lead_days": issue.lead_days,
+        }
         if read["fwi"] is None:
             return out | {"available": False, "fwi": None, "class": None, "why": NOT_AVAILABLE}
         if not (read.get("ffmc") or 0.0) > 0.0:
@@ -432,7 +493,7 @@ class Facts:
                 "why": NOT_ON_LAND,
             }
         fwi = round(read["fwi"], 1)
-        out |= {"available": True, "on_land": True, "fwi": fwi, "class": danger_class(fwi)}
+        out |= {"available": True, "on_land": True, "fwi": fwi, "class": effis_class(fwi)}
         if len(components) > 2:
             out["chain"] = {c: _round(v) for c, v in read.items() if c != "fwi"}
         return out
@@ -459,7 +520,7 @@ def bbox_from(
         raise ValueError("a box needs all four edges: west, south, east, north")
     if not (west < east and south < north):
         raise ValueError(f"a box is west < east and south < north: {list(edges)}")
-    return (float(west), float(south), float(east), float(north))
+    return BBox.of(west, south, east, north)
 
 
 def centre(feature: dict[str, Any]) -> Point:
@@ -482,7 +543,7 @@ def box_around(point: Point, half: float = 0.5) -> BBox:
     Points close to each other get the same box, hence the same raster.
     """
     lon, lat = round(point[0], 1), round(point[1], 1)
-    return (
+    return BBox(
         round(lon - half, 1),
         round(lat - half, 1),
         round(lon + half, 1),
@@ -561,4 +622,14 @@ def _rank(
     }
 
 
-__all__ = ["ANSWER_RULES", "DAYS_BEFORE", "Facts", "bbox_from", "box_around", "centre", "stamp"]
+__all__ = [
+    "ANSWER_RULES",
+    "DAYS_BEFORE",
+    "MAX_RASTERS",
+    "BBox",
+    "Facts",
+    "bbox_from",
+    "box_around",
+    "centre",
+    "stamp",
+]

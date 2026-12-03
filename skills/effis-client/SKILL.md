@@ -54,7 +54,7 @@ classes.
    part. `trust(features)` says how far a list reaches.
 5. **Rows are revised.** `last_update` follows the fire by days in the
    current season and by years for past ones. Say when a number was read.
-6. **The danger class is weather, not risk.** `danger_class(fwi)` is the
+6. **The danger class is weather, not risk.** `effis_class(fwi)` is the
    official EFFIS class, the same thresholds over all of Europe. It is not an
    alert: for danger to people point to the regional civil protection and 112.
 7. **Names are exact.** `fetch_where({"COMMUNE": "Matera"})` matches the name
@@ -82,7 +82,7 @@ async def main() -> None:
         # Perimeters in a box (west, south, east, north) and a date window.
         box = (16.4, 40.5, 16.8, 40.8)
         larger = await effis.fetch_perimeters(client, box, start=date(2012, 1, 1), end=date.today())
-        print(larger.fetched, larger.truncated)
+        print(larger.fetched, larger.truncated, larger.pages)  # every page is read
 
         # The official FWI at a point (lon, lat), today and the next two days.
         point = (16.6043, 40.6664)
@@ -91,13 +91,13 @@ async def main() -> None:
             if values is None:
                 print(day, "not available")
             else:
-                print(day, values[point], effis.danger_class(values[point]))
+                print(day, values[point], effis.effis_class(values[point]))
 
         # The same as facts, with sources: what an assistant should quote.
         facts = effis.Facts(client)
         print(await facts.burnt_areas(municipality="Matera"))
         print(await facts.danger(*point))
-        print(await facts.fire_context_of("740998"))  # 22 requests
+        print(await facts.fire_context_of("740998"))  # 24 requests
 
 
 asyncio.run(main())

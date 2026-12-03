@@ -20,6 +20,7 @@ from effis_client import (
     EffisError,
     check_tiff,
     fetch_fwi,
+    forecast_issue,
     fwi_chain,
     fwi_params,
     sample_fwi,
@@ -136,3 +137,31 @@ def test_a_point_on_the_sea_mask_is_not_a_chain_of_zeros() -> None:
 def test_without_ffmc_nothing_says_a_point_is_on_land() -> None:
     assert fwi_chain({"fwi": {MATERA: 12.0}, "ffmc": None}) == {}
     assert fwi_chain({}) == {}
+
+
+def test_a_day_ahead_is_the_run_of_today_and_a_past_day_its_own() -> None:
+    """The issue day and lead time, inferred from the reading (issue #14)."""
+    today = date(2026, 11, 1)
+    assert forecast_issue(date(2026, 11, 3), today).lead_days == 2
+    assert forecast_issue(date(2026, 11, 3), today).issued_on == today
+    assert forecast_issue(date(2026, 10, 20), today).issued_on == date(2026, 10, 20)
+    assert forecast_issue(date(2026, 10, 20), today).lead_days == 0
+
+
+def test_fetch_fwi_retries_with_a_policy() -> None:
+    from limen_common.http import RetryPolicy
+
+    answers = iter(
+        [
+            httpx.Response(502),
+            httpx.Response(200, content=TIFF, headers={"content-type": "image/tiff"}),
+        ]
+    )
+
+    async def run() -> object:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: next(answers))) as c:
+            return await fetch_fwi(
+                c, date(2026, 11, 1), [(16.6, 40.6)], BBOX, retry=RetryPolicy(backoff_s=0.0)
+            )
+
+    assert asyncio.run(run())

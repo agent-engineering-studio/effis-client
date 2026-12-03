@@ -4,8 +4,8 @@ publiccodeYmlVersion: "0"
 name: effis-client
 url: "https://github.com/agent-engineering-studio/effis-client.git"
 landingURL: "https://agentengineering.it/effis-client/"
-releaseDate: "2026-11-29"
-softwareVersion: "0.4.0"
+releaseDate: "2026-12-03"
+softwareVersion: "0.5.0"
 platforms: [web, linux, mac, windows]
 categories: [geographic-information-systems, data-visualization, data-analytics]
 usedBy: []

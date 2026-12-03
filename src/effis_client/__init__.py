@@ -2,9 +2,17 @@
 
 from importlib.metadata import version
 
+from limen_common.geo import BBox
+
 from effis_client.bulk import BULK_DATE_FIELDS, filter_features, read_shapefile_zip
 from effis_client.check import check_text, numbers
-from effis_client.danger import DANGER_CLASSES, DangerClass, danger_class
+from effis_client.danger import (
+    DANGER_CLASSES,
+    EFFIS_FWI_CLASSES,
+    DangerClass,
+    danger_class,
+    effis_class,
+)
 from effis_client.errors import EffisError, explain_error
 from effis_client.facts import ANSWER_RULES, Facts, bbox_from
 from effis_client.fwi import (
@@ -13,8 +21,10 @@ from effis_client.fwi import (
     OUTLOOK_DAYS,
     WMS_URL,
     Component,
+    Issue,
     check_tiff,
     fetch_fwi,
+    forecast_issue,
     fwi_chain,
     fwi_params,
     outlook_days,
@@ -22,6 +32,7 @@ from effis_client.fwi import (
 )
 from effis_client.perimeters import (
     DEFAULT_MAX_FEATURES,
+    DEFAULT_MAX_PAGES,
     EFFIS_WFS_URL,
     LAND_COVER_FIELDS,
     LAYER,
@@ -39,6 +50,7 @@ from effis_client.perimeters import (
     parse_perimeters,
     perimeter_attributes,
     perimeters_params,
+    read_pages,
     where_params,
 )
 from effis_client.trust import PARTIAL_UNDER_HA, Trust, trust
@@ -51,6 +63,8 @@ __all__ = [
     "COMPONENTS",
     "DANGER_CLASSES",
     "DEFAULT_MAX_FEATURES",
+    "DEFAULT_MAX_PAGES",
+    "EFFIS_FWI_CLASSES",
     "EFFIS_WFS_URL",
     "FIRST_DAY",
     "LAND_COVER_FIELDS",
@@ -61,10 +75,12 @@ __all__ = [
     "PARTIAL_UNDER_HA",
     "WFS_URL",
     "WMS_URL",
+    "BBox",
     "Component",
     "DangerClass",
     "EffisError",
     "Facts",
+    "Issue",
     "PerimeterAttributes",
     "Perimeters",
     "Trust",
@@ -75,12 +91,14 @@ __all__ = [
     "check_text",
     "check_tiff",
     "danger_class",
+    "effis_class",
     "explain_error",
     "feature_date",
     "fetch_fwi",
     "fetch_perimeters",
     "fetch_where",
     "filter_features",
+    "forecast_issue",
     "fwi_chain",
     "fwi_params",
     "in_municipality",
@@ -89,6 +107,7 @@ __all__ = [
     "parse_perimeters",
     "perimeter_attributes",
     "perimeters_params",
+    "read_pages",
     "read_shapefile_zip",
     "sample_fwi",
     "trust",

@@ -6,6 +6,63 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+### Fixed
+
+- Burnt-area perimeters are no longer cut silently inside the date window
+  (#13). `fetch_perimeters`, `fetch_where` and `Facts` page with
+  `startindex` until a page comes back empty: the server stops at
+  `maxfeatures` and the window is applied after it. A short page is not
+  taken as the end, because the pages of `ms:modis.ba.poly` come short and
+  overlap (measured on 2026-12-03); they are merged by id. After
+  `max_pages` (new, `DEFAULT_MAX_PAGES` = 20) pages that all added fires the
+  result is `truncated=True`. `Perimeters` gains `pages`; `read_pages` is
+  the loop for a caller that sends its own requests.
+- The FWI of a day is no longer served from a stale cache (#14): `Facts`
+  keys its rasters by the issue day of the forecast as well as by the day,
+  so a day ahead is read again once a newer run replaces it, and keeps at
+  most `max_rasters` (new, `MAX_RASTERS` = 256), least recently used first.
+
+### Added
+
+- Every day of `Facts.danger` and `Facts.fire_context` carries `issued_at`
+  (the day of the run) and `lead_days` (0 to 2), so the official FWI can be
+  verified by lead time (#14). EFFIS publishes no issue time (no TIFF tag,
+  no header, only the last day of the outlook in the capabilities): it is
+  inferred from the reading by `forecast_issue(day, today)` / `Issue`, and
+  the docs say so. `FIRST_DAY` (2024-05-31) is documented as the earliest
+  backtest date.
+- `retry=` on `fetch_perimeters`, `fetch_where` and `fetch_fwi`: a
+  `limen_common.http.RetryPolicy` around each request (default `None`, one
+  try, as before).
+- `effis_class` and `EFFIS_FWI_CLASSES` (from `limen_common.danger`), and
+  `BBox` (from `limen_common.geo`), re-exported.
+
+### Changed
+
+- The library is built on [limen-common](https://github.com/agent-engineering-studio/limen-common)
+  (#15), a new dependency (`limen-common[http]` 0.1):
+  - **`Facts` now retries**: 429, 500, 502, 503, 504 and transport errors
+    are tried again three times with a doubling wait from 1 s
+    (`limen_common.http`); `Facts(retry=None)` restores one try each.
+  - **The danger class is lower case**: `Facts` answers `"very high"`, not
+    `"Very High"` (`limen_common.danger`); `ANSWER_RULES`, the demo and the
+    benchmark follow. `danger_class`, `DANGER_CLASSES` and `DangerClass`
+    stay as thin aliases in title case for this minor release, warn with
+    `DeprecationWarning`, and go in 0.6.0. An invalid FWI still raises
+    `ValueError`, with the message of limen-common.
+  - The 90th percentile of `trust` is taken with
+    `limen_common.stats.quantile(..., method="nearest")`: still nearest
+    rank, the same numbers (checked for every list length up to 20,000).
+    `effis_client.trust.percentile` is kept as an alias.
+  - The three box types (`perimeters.BBox`, `fwi.BBox`, `facts.BBox`) are
+    `limen_common.geo.BBox`; a plain 4-tuple is still accepted. A box is now
+    checked before a request is sent: a side out of range or upside down
+    raises `ValueError`. `bbox_from` and `box_around` return a `BBox`.
+- A paged read costs one more request (the empty page): `burnt_areas` is 2
+  requests, `fire_context_of` 24 (52 with the whole chain).
+
 ## [0.4.0] - 2026-11-29
 
 ### Removed

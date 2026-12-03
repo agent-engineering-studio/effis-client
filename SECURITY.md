@@ -14,7 +14,7 @@ What the project handles, to judge a report:
   demo, and nothing in the repository calls a language model.
 - **The demo answers anyone who reaches it.** Its API (`demo/api.py`) reads a
   municipality name, a fire id and two coordinates, and asks EFFIS. One fire
-  context is up to 22 requests to EFFIS: put a reverse proxy with HTTPS and a
+  context is up to 24 requests to EFFIS: put a reverse proxy with HTTPS and a
   rate limit in front of it before you publish it.
 - **The notebooks service has no token** and is published on 127.0.0.1 only.
 - **Shapefile archives are untrusted input.** `read_shapefile_zip` refuses an

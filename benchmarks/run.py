@@ -59,7 +59,7 @@ def answer(method: Method, case: dict[str, Any], check: dict[str, Any]) -> tuple
             if kind == "class":
                 import effis_client
 
-                got = None if value is None else effis_client.danger_class(value)
+                got = None if value is None else effis_client.effis_class(value)
                 return _mark(got == check["expect"]), str(got)
             if "expect" in check:
                 return _mark(check["expect"] == "none" and value is None), _said(value)

@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from limen_common.geo import BBox
 
 from effis_client.errors import EffisError
 from effis_client.facts import Facts
@@ -41,8 +42,6 @@ from effis_client.perimeters import (
     in_municipality,
 )
 
-BBox = tuple[float, float, float, float]
-
 #: ``--layer``: the endpoint and the layer of each of the two burnt-area layers.
 LAYERS = {"nrt": (WFS_URL, LAYER), "modis": (EFFIS_WFS_URL, MODIS_LAYER)}
 
@@ -54,7 +53,10 @@ def _bbox(text: str) -> BBox:
         raise argparse.ArgumentTypeError(f"a box is W,S,E,N in degrees: {text!r}") from None
     if not (west < east and south < north):
         raise argparse.ArgumentTypeError(f"a box is W,S,E,N with W < E and S < N: {text!r}")
-    return (west, south, east, north)
+    try:
+        return BBox.of(west, south, east, north)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{exc}: {text!r}") from None
 
 
 def _point(text: str) -> tuple[float, float]:
@@ -151,7 +153,10 @@ def _perimeters(args: argparse.Namespace) -> int:
     if args.municipality and args.bbox is not None:
         features = in_municipality(features, args.municipality)
     if result.truncated:
-        print("effis-client: the answer is cut at the server cap", file=sys.stderr)
+        print(
+            f"effis-client: the answer is cut after {result.pages} pages: ask for a smaller box",
+            file=sys.stderr,
+        )
     return _print({"type": "FeatureCollection", "features": features})
 
 

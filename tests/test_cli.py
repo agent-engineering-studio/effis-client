@@ -64,11 +64,11 @@ def test_a_cut_answer_is_said_on_standard_error(
     from effis_client import fetch_perimeters as fetch
 
     async def capped(*args: Any, **kwargs: Any) -> Any:
-        return await fetch(*args, **kwargs, max_features=6)
+        return await fetch(*args, **kwargs, max_features=2, max_pages=2)
 
     monkeypatch.setattr(cli, "fetch_perimeters", capped)
     assert cli.main(["perimeters", "--bbox", BOX]) == 0
-    assert "cut at the server cap" in capsys.readouterr().err
+    assert "cut after 2 pages" in capsys.readouterr().err
 
 
 def test_years(offline: Effis, capsys: pytest.CaptureFixture[str]) -> None:
@@ -80,13 +80,13 @@ def test_years(offline: Effis, capsys: pytest.CaptureFixture[str]) -> None:
 
 def test_danger(offline: Effis, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["danger", "--at", "16.6,40.6", "--day", "2026-11-01"]) == 0
-    assert out(capsys)["days"][0]["class"] == "Low"
+    assert out(capsys)["days"][0]["class"] == "low"
 
 
 def test_context(offline: Effis, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["context", "--fire", "740998"]) == 0
     sheet = out(capsys)
-    assert sheet["requests"] == 22
+    assert sheet["requests"] == 24
     assert sheet["rank"]["of"] == 5
     assert cli.main(["context", "--fire", "740998", "--whole-chain"]) == 0
     assert "chain" in out(capsys)["days"][0]
