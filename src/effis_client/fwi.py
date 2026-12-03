@@ -21,7 +21,18 @@ what the EFFIS documentation says:
 * the capabilities advertise ``TIME`` from 2018-01-01, but the rasters start
   on 2024-05-31 (:data:`FIRST_DAY`, found by bisection on 2026-11-28): an
   earlier day is the same all-zero raster as a day beyond the forecast;
-* errors come back as HTTP 200 with an XML exception report.
+* errors come back as HTTP 200 with an XML exception report;
+* nothing in the answer says when the forecast was issued: no TIFF tag, no
+  header, and the capabilities only give the last day of the outlook
+  (``default`` of the ``time`` dimension, today + 2). :func:`forecast_issue`
+  therefore infers the issue day from the day of the reading (see there).
+
+The earliest backtest date
+--------------------------
+
+:data:`FIRST_DAY`, 2024-05-31, is the first day with a raster: a
+verification of the official FWI (against fires, or by lead time) starts
+there, whatever the capabilities advertise.
 
 Public, no credentials, CC BY 4.0. Sampling needs the ``raster`` extra
 (``pip install effis-client[raster]``).
@@ -30,21 +41,26 @@ Public, no credentials, CC BY 4.0. Sampling needs the ``raster`` extra
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING, Literal
+
+from limen_common.geo import BBox
 
 from effis_client.errors import EffisError, describe
 
 if TYPE_CHECKING:
     import httpx
+    from limen_common.http import RetryPolicy
 
 WMS_URL = "https://maps.effis.emergency.copernicus.eu/effis"
 Component = Literal["fwi", "ffmc", "dmc", "dc", "isi", "bui"]
 COMPONENTS: tuple[Component, ...] = ("fwi", "ffmc", "dmc", "dc", "isi", "bui")
 
 #: The first day the ``mf010`` layers answer with data, measured on
-#: 2026-11-28. The service may move it: it is a note for people, and nothing
-#: in the library refuses an earlier day.
+#: 2026-11-28: the earliest date a backtest of the official FWI can use.
+#: The service may move it: it is a note for people, and nothing in the
+#: library refuses an earlier day.
 FIRST_DAY = date(2024, 5, 31)
 
 #: How many days after today the ``mf010`` layers carry: the Météo-France
@@ -54,15 +70,41 @@ OUTLOOK_DAYS = 2
 #: Pixel size of the requested raster, in degrees.
 DEFAULT_STEP = 0.05
 
-#: (west, south, east, north) in EPSG:4326 degrees.
-BBox = tuple[float, float, float, float]
+#: A box (west, south, east, north) in EPSG:4326 degrees: the one of
+#: ``limen_common.geo`` since 0.5.0; a plain 4-tuple is still accepted.
+BoxLike = BBox | tuple[float, float, float, float]
 #: (lon, lat).
 Point = tuple[float, float]
 
 
+@dataclass(frozen=True, slots=True)
+class Issue:
+    """When the forecast behind the value of a day was issued, as far as it can be told."""
+
+    #: The day of the run: the day itself for one already reached, the day
+    #: of the reading for one still ahead.
+    issued_on: date
+    #: Days from the run to the day the value is for: 0, 1 or 2.
+    lead_days: int
+
+
+def forecast_issue(day: date, today: date) -> Issue:
+    """The issue day and lead time of the value of ``day``, read on ``today``.
+
+    The service keeps one value per day and replaces it with each new run,
+    and says nothing of the run itself: a day still ahead is the run of
+    ``today`` (lead ``day - today``); a day already reached is taken as the
+    run of that day (lead 0). It is an inference from the reading, not a
+    timestamp from EFFIS: two readings of the same future day on different
+    days are two different forecasts. ``today`` is the caller's.
+    """
+    issued = min(day, today)
+    return Issue(issued_on=issued, lead_days=(day - issued).days)
+
+
 def fwi_params(
     day: date,
-    bbox: BBox,
+    bbox: BoxLike,
     *,
     component: Component = "fwi",
     step: float = DEFAULT_STEP,
@@ -70,9 +112,10 @@ def fwi_params(
     """Query parameters of the WMS GetMap request for one component and day.
 
     ``bbox`` is in the usual lon/lat order; WMS 1.3.0 with EPSG:4326 wants
-    latitude first, and the swap happens here.
+    latitude first, and the swap happens here. The box is checked
+    (:meth:`limen_common.geo.BBox.of`).
     """
-    west, south, east, north = bbox
+    west, south, east, north = BBox.of(*bbox)
     return {
         "SERVICE": "WMS",
         "VERSION": "1.3.0",
@@ -161,18 +204,27 @@ async def fetch_fwi(
     client: httpx.AsyncClient,
     day: date,
     points: list[Point],
-    bbox: BBox,
+    bbox: BoxLike,
     *,
     component: Component = "fwi",
     step: float = DEFAULT_STEP,
     url: str = WMS_URL,
+    retry: RetryPolicy | None = None,
 ) -> dict[Point, float] | None:
     """One component of the EFFIS chain for ``day``, sampled at ``points``.
 
-    ``None`` means EFFIS has no data for that day. Network and HTTP errors
-    propagate; an XML error disguised as a 200 raises :class:`EffisError`.
+    ``None`` means EFFIS has no data for that day. ``retry`` applies a
+    ``limen_common.http.RetryPolicy``; without it the request is sent once.
+    Network and HTTP errors that remain propagate; an XML error disguised as
+    a 200 raises :class:`EffisError`.
     """
-    response = await client.get(url, params=fwi_params(day, bbox, component=component, step=step))
+    params = fwi_params(day, bbox, component=component, step=step)
+    if retry is None:
+        response = await client.get(url, params=params)
+    else:
+        from limen_common.http import send
+
+        response = await send(client, "GET", url, policy=retry, params=params)
     response.raise_for_status()
     tiff = check_tiff(response.headers.get("content-type", ""), response.content)
     return sample_fwi(tiff, points)

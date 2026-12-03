@@ -1,7 +1,7 @@
 {
   "effis-client": {
     "fwi-matera-2026-11-01 · the FWI at [16.6, 40.6] is in [10.3, 10.4]": "pass",
-    "fwi-matera-2026-11-01 · the danger class at [16.6, 40.6] is Low": "pass",
+    "fwi-matera-2026-11-01 · the danger class at [16.6, 40.6] is low": "pass",
     "fwi-beyond-the-forecast · the FWI at [16.6, 40.6] is none": "pass",
     "fwi-layer-not-defined · the FWI at [16.6, 40.6] is error": "pass",
     "fwi-truncated · the FWI at [16.6, 40.6] is error": "pass",
@@ -15,7 +15,7 @@
   },
   "plain": {
     "fwi-matera-2026-11-01 · the FWI at [16.6, 40.6] is in [10.3, 10.4]": "pass",
-    "fwi-matera-2026-11-01 · the danger class at [16.6, 40.6] is Low": "pass",
+    "fwi-matera-2026-11-01 · the danger class at [16.6, 40.6] is low": "pass",
     "fwi-beyond-the-forecast · the FWI at [16.6, 40.6] is none": "fail",
     "fwi-layer-not-defined · the FWI at [16.6, 40.6] is error": "pass",
     "fwi-truncated · the FWI at [16.6, 40.6] is error": "pass",

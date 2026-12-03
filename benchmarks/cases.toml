@@ -8,7 +8,7 @@
 #
 #   kind = "fwi"        the FWI at a point: a number in [min, max], or expect = "none"
 #                       (no data: a zero is a fail), or expect = "error"
-#   kind = "class"      the official danger class at a point: expect = "Low" ...
+#   kind = "class"      the official danger class at a point: expect = "low" ...
 #   kind = "window"     perimeters of an archive or an answer kept under a date window: expect = N
 #   kind = "year"       fires and hectares of a year in a municipality: fires, area_ha
 #   kind = "absent"     a year with no fire listed must be absent, not zero: year
@@ -36,7 +36,7 @@ max = 10.4
 [[case.check]]
 kind = "class"
 point = [16.6, 40.6]
-expect = "Low"
+expect = "low"
 
 [[case]]
 id = "fwi-beyond-the-forecast"

@@ -24,20 +24,20 @@ OUT = Path(__file__).parent.parent / "images" / "blog"
 BOX = (15.3, 39.9, 16.9, 41.2)
 FIRE = "740998"
 COLOURS = {
-    "Low": "#4f9d4f",
-    "Moderate": "#e0c400",
-    "High": "#f08c00",
-    "Very High": "#d9364f",
-    "Extreme": "#8b1a2b",
-    "Very Extreme": "#3d0c14",
+    "low": "#4f9d4f",
+    "moderate": "#e0c400",
+    "high": "#f08c00",
+    "very high": "#d9364f",
+    "extreme": "#8b1a2b",
+    "very extreme": "#3d0c14",
 }
 CLASSES_IT = {
-    "Low": "basso",
-    "Moderate": "moderato",
-    "High": "alto",
-    "Very High": "molto alto",
-    "Extreme": "estremo",
-    "Very Extreme": "molto estremo",
+    "low": "basso",
+    "moderate": "moderato",
+    "high": "alto",
+    "very high": "molto alto",
+    "extreme": "estremo",
+    "very extreme": "molto estremo",
 }
 TEXT = {
     "it": {
@@ -121,7 +121,7 @@ async def main() -> None:
             color=[COLOURS.get(d["class"], "lightgrey") for d in days],
         )
         for x, d in enumerate(days):
-            label = CLASSES_IT[d["class"]] if lang == "it" else d["class"].lower()
+            label = CLASSES_IT[d["class"]] if lang == "it" else d["class"]
             ax.text(x, d["fwi"] + 1, f"{d['fwi']}\n{label}", ha="center", fontsize=8)
         ax.set_ylim(0, 72)
         ax.set_ylabel("FWI")

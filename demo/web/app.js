@@ -2,8 +2,8 @@
 // It computes nothing: every number here is one the library gave.
 
 const CLASSES = {
-  "Low": "Basso", "Moderate": "Moderato", "High": "Alto",
-  "Very High": "Molto alto", "Extreme": "Estremo", "Very Extreme": "Molto estremo",
+  "low": "Basso", "moderate": "Moderato", "high": "Alto",
+  "very high": "Molto alto", "extreme": "Estremo", "very extreme": "Molto estremo",
 };
 const COVER = {
   broadleaved_forest: "bosco di latifoglie", coniferous_forest: "bosco di conifere",

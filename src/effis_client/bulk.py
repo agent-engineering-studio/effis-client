@@ -32,8 +32,11 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-#: (west, south, east, north) in EPSG:4326 degrees.
-BBox = tuple[float, float, float, float]
+from limen_common.geo import BBox
+
+#: A box (west, south, east, north) in EPSG:4326 degrees: the one of
+#: ``limen_common.geo`` since 0.5.0, or a plain 4-tuple.
+BoxLike = BBox | tuple[float, float, float, float]
 
 #: Properties that carry the start day in the bulk archives, in order,
 #: matched without regard to case. ``initialdat`` is ``initialdate`` cut at
@@ -86,7 +89,7 @@ def read_shapefile_zip(payload: bytes) -> list[dict[str, Any]]:
 def filter_features(
     features: Sequence[dict[str, Any]],
     *,
-    bbox: BBox | None = None,
+    bbox: BoxLike | None = None,
     start: date | None = None,
     end: date | None = None,
     date_fields: Sequence[str] = BULK_DATE_FIELDS,

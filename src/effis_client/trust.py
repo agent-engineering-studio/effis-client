@@ -27,6 +27,8 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from typing import Any
 
+from limen_common.stats import quantile
+
 from effis_client.perimeters import perimeter_attributes
 
 #: Under this size EFFIS says its mapping is partial.
@@ -82,11 +84,24 @@ def trust(features: Iterable[dict[str, Any]]) -> Trust:
         ),
         revised=len(lags),
         revision_median_days=statistics.median(lags) if lags else None,
-        revision_p90_days=percentile(lags, 90) if lags else None,
+        revision_p90_days=_nearest(lags, 0.9),
     )
 
 
 def percentile(ordered: list[int], share: int) -> int:
-    """The nearest-rank percentile of a sorted, non-empty list."""
-    rank = max(1, -(-len(ordered) * share // 100))
-    return ordered[rank - 1]
+    """The nearest-rank percentile of a non-empty list.
+
+    A thin alias of ``limen_common.stats.quantile(..., method="nearest")``,
+    kept for one minor release: the method is still nearest rank, so the
+    90th percentile of the revision lags is one of the lags, never an
+    interpolated day.
+    """
+    value = quantile(ordered, share / 100, method="nearest")
+    if value is None:
+        raise ValueError("a percentile needs at least one value")
+    return int(value)
+
+
+def _nearest(values: list[int], q: float) -> int | None:
+    value = quantile(values, q, method="nearest")
+    return None if value is None else int(value)

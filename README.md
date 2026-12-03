@@ -192,12 +192,15 @@ sequenceDiagram
 
     App->>Lib: bbox, start, end
     Lib->>Lib: perimeters_params(bbox)<br/>lowercase WFS 1.1.0 keys, bbox only
-    Lib->>WFS: GET /gwis?request=GetFeature&typename=nrt.ba.poly&bbox=...
+    loop until a page is empty or adds nothing (at most max_pages)
+        Lib->>WFS: GET /gwis?request=GetFeature&typename=nrt.ba.poly&bbox=...&startindex=n
+        WFS-->>Lib: 200 FeatureCollection (one page of the history in bbox)
+        Lib->>Lib: merge by id (the pages of the richer layer overlap)
+    end
     alt GeoJSON
-        WFS-->>Lib: 200 FeatureCollection (whole history in bbox)
         Lib->>Lib: keep fires whose start date is in [start, end]
-        Lib->>Lib: truncated = fetched >= max_features
-        Lib-->>App: Perimeters(features, fetched, truncated)
+        Lib->>Lib: truncated = max_pages reached and still adding
+        Lib-->>App: Perimeters(features, fetched, truncated, pages)
     else MapServer exception
         WFS-->>Lib: 200 <ServiceExceptionReport>
         Lib-->>App: raise EffisError("code: message")
@@ -388,22 +391,25 @@ Italian region is a few hundred perimeters and a few hundred kilobytes.
 
 ```mermaid
 flowchart TD
-    A["GetFeature(bbox, maxfeatures=5000)"] --> B{"body is GeoJSON?"}
+    A["GetFeature(bbox, maxfeatures=5000, startindex=0, 5000, ...)"] --> B{"body is GeoJSON?"}
     B -- no --> X["raise EffisError"]
-    B -- yes --> C["all features in bbox<br/>(every year)"]
+    B -- yes --> C["all features in bbox, every page merged<br/>(every year)"]
     C --> D{"start date readable?"}
     D -- "yes, in [start, end]" --> K["keep"]
     D -- "yes, outside" --> R["drop"]
     D -- "no date" --> K2["keep<br/><i>a real perimeter is not dropped</i>"]
-    C --> T{"fetched >= max_features?"}
+    C --> T{"max_pages read, the last still adding?"}
     T -- yes --> TR["truncated = True<br/><i>shrink the bbox</i>"]
     T -- no --> OK["truncated = False"]
 ```
 
-> **`truncated` matters.** If the response hits `max_features` (5000 by
-> default), the local date filter worked on a partial set and a missing season
-> could look like "no fires". When `perimeters.truncated` is `True`, shrink the
-> bbox rather than trusting the gap.
+> **Every page is read.** The server stops at `maxfeatures` and the date
+> window is applied after it, so since 0.5.0 `fetch_perimeters` and
+> `fetch_where` page with `startindex` until a page comes back empty (two
+> requests for an ordinary region). A short page is not the end: the pages of
+> `ms:modis.ba.poly` come short and overlap, and are merged by id. After
+> `max_pages` (20) pages that all added fires, `perimeters.truncated` is
+> `True`: shrink the bbox rather than trusting the gap.
 
 ---
 
@@ -466,15 +472,18 @@ EFFIS classifies FWI into danger classes; for reference:
 ### The official danger classes
 
 ```python
-effis_client.danger_class(30.5)  # 'High'
+effis_client.effis_class(30.5)  # 'high'
 ```
 
-Six classes with fixed thresholds, the same over all of Europe: `Low` below
-11.2, `Moderate`, `High` from 21.3, `Very High` from 38, `Extreme` from 50,
-`Very Extreme` from 70 (the EFFIS technical background page, read on 28
+Six classes with fixed thresholds, the same over all of Europe: `low` below
+11.2, `moderate`, `high` from 21.3, `very high` from 38, `extreme` from 50,
+`very extreme` from 70 (the EFFIS technical background page, read on 28
 November 2026). A value on a boundary belongs to the higher class. They are
 classes of the weather: they say nothing of what can burn at a place, and
-they are not an alert.
+they are not an alert. The table is the one of
+[limen-common](https://github.com/agent-engineering-studio/limen-common)
+(`limen_common.danger`), shared by the Limen libraries; `danger_class`,
+which answered `'High'`, is a deprecated alias until 0.6.0.
 
 At Matera, reading every third day from June to October 2026 (51 days): 15
 days Very High, 14 High, 10 Extreme, 7 Very Extreme, 3 Low, 2 Moderate; the
@@ -511,7 +520,7 @@ started near Matera on 13 September 2026 (67 ha): the official FWI at the
 centre of the perimeter was Very High from 6 to 9 September (43.5 to 48.7),
 Extreme on the 10th (59.7), High on the 11th, Low on the 12th (7.8) and High
 again on the day of the fire (30.5). The sheet says which day each value is
-for, when it was read, and that it made 22 requests.
+for, when it was read, and that it made 24 requests.
 
 Its limits are in the sheet too. The rasters start on 31 May 2024: for the
 fire of 23 August 2020 all eight days are "not available", never zero. The
@@ -692,8 +701,10 @@ All names are importable from the package root.
 
 | Name | Kind | Description |
 |---|---|---|
-| `fetch_perimeters(client, bbox, *, start, end, url=WFS_URL, layer=LAYER, max_features=5000)` | `async` | Burnt-area perimeters intersecting `bbox` whose fire started in `[start, end]` |
-| `Perimeters` | frozen dataclass | `features: list[dict]`, `fetched: int` (before the date filter), `truncated: bool` |
+| `fetch_perimeters(client, bbox, *, start, end, url=WFS_URL, layer=LAYER, max_features=5000, max_pages=20, retry=None)` | `async` | Burnt-area perimeters intersecting `bbox` whose fire started in `[start, end]`, every page read; `retry` is a `limen_common.http.RetryPolicy` |
+| `Perimeters` | frozen dataclass | `features: list[dict]`, `fetched: int` (distinct, before the date filter), `truncated: bool`, `pages: int` |
+| `read_pages(get, params, *, start, end, max_features, max_pages)` | `async` | The paging loop on your own `get(params) -> bytes` |
+| `BBox` | named tuple | `limen_common.geo.BBox` (west, south, east, north); a plain 4-tuple is accepted too |
 | `perimeters_params(bbox, *, layer, max_features)` | pure | Query parameters of the WFS `GetFeature` request |
 | `parse_perimeters(content, *, start, end, max_features)` | pure | Parse a response body; raises `EffisError` on non-GeoJSON |
 | `feature_date(feature)` | pure | The fire's start `date`, or `None` |
@@ -701,25 +712,27 @@ All names are importable from the package root.
 | `PerimeterAttributes` | frozen dataclass | `id`, `fire_date`, `area_ha`, `country`, `province`; on the richer layer also `municipality`, `final_date`, `last_update`, `land_cover: dict[str, float]` (percent), `natura2000_pct` |
 | `in_municipality(features, name)` | pure | The features EFFIS assigns to a municipality (richer layer only) |
 | `burnt_by_year(features)` | pure | `{year: YearTotal(fires, area_ha)}`; a year with no fire is absent, not zero |
-| `fetch_where(client, equals, *, start, end, url=EFFIS_WFS_URL, layer=MODIS_LAYER, max_features=5000)` | `async` | Perimeters whose properties have these values: `{"COMMUNE": "Matera"}`, `{"id": "740998"}` |
+| `fetch_where(client, equals, *, start, end, url=EFFIS_WFS_URL, layer=MODIS_LAYER, max_features=5000, max_pages=20, retry=None)` | `async` | Perimeters whose properties have these values: `{"COMMUNE": "Matera"}`, `{"id": "740998"}` |
 | `where_params(equals, *, layer, max_features)` | pure | Query parameters of that request, values escaped |
 | `trust(features)` / `Trust` | pure | How far a list reaches: first year, smallest fire, revisions |
 | `EFFIS_WFS_URL`, `MODIS_LAYER`, `MODIS_FIRST_YEAR`, `LAND_COVER_FIELDS` | constants | `…/effis`, `"ms:modis.ba.poly"`, `2016`, the land-cover columns and their names |
-| `WFS_URL`, `LAYER`, `DEFAULT_MAX_FEATURES` | constants | `…/gwis`, `"nrt.ba.poly"`, `5000` |
+| `WFS_URL`, `LAYER`, `DEFAULT_MAX_FEATURES`, `DEFAULT_MAX_PAGES` | constants | `…/gwis`, `"nrt.ba.poly"`, `5000` (the page size), `20` |
 
 ### Fire Weather Index
 
 | Name | Kind | Description |
 |---|---|---|
-| `fetch_fwi(client, day, points, bbox, *, component="fwi", step=0.05, url=WMS_URL)` | `async` | `{(lon, lat): value}`, or `None` if EFFIS has no data for `day` |
+| `fetch_fwi(client, day, points, bbox, *, component="fwi", step=0.05, url=WMS_URL, retry=None)` | `async` | `{(lon, lat): value}`, or `None` if EFFIS has no data for `day` |
 | `fwi_params(day, bbox, *, component, step)` | pure | Query parameters of the WMS `GetMap` request |
 | `check_tiff(content_type, body)` | pure | Return the body if it is a GeoTIFF, else raise `EffisError` |
 | `sample_fwi(tiff, points)` | pure | Sample the raster under each point; `None` if all zeros; `EffisError` if the bytes are not a readable raster (needs `[raster]`) |
 | `fwi_chain(samples)` | pure | Regroup `{component: sample_fwi result}` of one day as `{(lon, lat): {component: value}}`, dropping sea pixels (FFMC of zero) |
 | `outlook_days(today)` | pure | The days the service has a forecast for: `today` and the next two |
-| `danger_class(fwi)` | pure | The official EFFIS class: `Low` below 11.2, `Moderate`, `High` from 21.3, `Very High` from 38, `Extreme` from 50, `Very Extreme` from 70 |
-| `DANGER_CLASSES`, `DangerClass`, `OUTLOOK_DAYS` | constants / type | The six classes with the FWI each starts at; `2` |
-| `FIRST_DAY` | constant | `date(2024, 5, 31)`: the first day the rasters have data, as measured |
+| `effis_class(fwi)` | pure | The official EFFIS class (from `limen_common.danger`): `low` below 11.2, `moderate`, `high` from 21.3, `very high` from 38, `extreme` from 50, `very extreme` from 70; `None` for `None` |
+| `EFFIS_FWI_CLASSES`, `OUTLOOK_DAYS` | constants | The six classes with the FWI each starts at; `2` |
+| `danger_class(fwi)`, `DANGER_CLASSES`, `DangerClass` | deprecated | The same classes in title case (`'Very High'`); they go in 0.6.0 |
+| `forecast_issue(day, today)` / `Issue` | pure | The day of the run behind the value of `day` and its lead time (0–2), inferred from the reading: EFFIS does not publish it |
+| `FIRST_DAY` | constant | `date(2024, 5, 31)`: the first day the rasters have data, as measured; the earliest date a backtest can use |
 | `COMPONENTS`, `Component` | constants / type | `("fwi", "ffmc", "dmc", "dc", "isi", "bui")` and its `Literal` |
 | `WMS_URL` | constant | `…/effis` |
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
@@ -51,7 +51,7 @@ def test_the_burnt_areas_of_a_municipality(effis: Effis) -> None:
         "land_cover_pct": answer["largest"]["land_cover_pct"],
     }
     assert sum(answer["largest"]["land_cover_pct"].values()) == pytest.approx(100.0, abs=0.3)
-    assert answer["requests"] == 1
+    assert answer["requests"] == 2  # one page, and the empty page that ends it
 
 
 def test_an_answer_says_where_and_when_it_was_read(effis: Effis) -> None:
@@ -61,6 +61,7 @@ def test_an_answer_says_where_and_when_it_was_read(effis: Effis) -> None:
     assert source["read_at"] == "2026-11-01T09:30Z"
     assert source["perimeters_read"] == 6
     assert source["truncated"] is False
+    assert source["pages"] == 2
     assert source["layer_first_year"] == 2016
     assert effis.asked[0]["typename"] == "ms:modis.ba.poly"
 
@@ -87,10 +88,21 @@ def test_a_municipality_with_no_fire_listed_is_empty_not_an_error(effis: Effis) 
 
 
 def test_a_cut_answer_says_it_is_cut(effis: Effis) -> None:
-    capped = Facts(effis.client(), clock=lambda: NOW, max_features=6)
+    capped = Facts(effis.client(), clock=lambda: NOW, max_features=2, max_pages=2)
     answer = run(capped.burnt_areas(bbox=BOX))
     assert answer["source"]["truncated"] is True
+    assert answer["source"]["perimeters_read"] == 4
     assert "cut" in answer["notes"][-1]
+
+
+def test_every_page_is_read_until_an_empty_one(effis: Effis) -> None:
+    """Six perimeters in pages of four: nothing is lost at the cap (issue #13)."""
+    paged = Facts(effis.client(), clock=lambda: NOW, max_features=4)
+    answer = run(paged.burnt_areas(bbox=BOX))
+    assert answer["source"]["perimeters_read"] == 6
+    assert answer["source"]["truncated"] is False
+    assert [a["startindex"] for a in effis.asked] == ["0", "4", "8"]
+    assert answer["requests"] == 3
 
 
 def test_the_perimeters_are_asked_for_once(effis: Effis) -> None:
@@ -101,7 +113,7 @@ def test_the_perimeters_are_asked_for_once(effis: Effis) -> None:
         return int((await one.burnt_areas(bbox=BOX, municipality="Matera"))["requests"])
 
     assert run(twice()) == 0
-    assert one.requests == 1
+    assert one.requests == 2
 
 
 def test_the_danger_of_today_and_the_next_two_days(effis: Effis) -> None:
@@ -109,8 +121,10 @@ def test_the_danger_of_today_and_the_next_two_days(effis: Effis) -> None:
     assert [d["day"] for d in answer["days"]] == ["2026-11-01", "2026-11-02", "2026-11-03"]
     assert all(d["available"] and d["on_land"] for d in answer["days"])
     assert answer["days"][0]["fwi"] == 10.3
-    assert answer["days"][0]["class"] == "Low"
+    assert answer["days"][0]["class"] == "low"
     assert answer["days"][0]["read_at"] == "2026-11-01T09:30Z"
+    assert [d["issued_at"] for d in answer["days"]] == ["2026-11-01"] * 3
+    assert [d["lead_days"] for d in answer["days"]] == [0, 1, 2]
     assert answer["source"]["layer"] == "mf010.fwi"
     assert answer["requests"] == 6  # the FWI and the FFMC of three days
 
@@ -245,13 +259,14 @@ def test_a_fire_is_found_by_its_id(effis: Effis) -> None:
 def test_the_context_by_id_is_ranked_in_the_municipality(effis: Effis) -> None:
     sheet = run(facts(effis).fire_context_of("740998"))
     assert sheet["rank"]["by_area"] == 3 and sheet["rank"]["of"] == 5
-    assert sheet["requests"] == 22  # the fire, its municipality, and 20 rasters
-    assert run(facts(Effis()).fire_context_of("740998", chain_every_day=True))["requests"] == 50
+    # the fire and its municipality, two pages each, and 20 rasters
+    assert sheet["requests"] == 24
+    assert run(facts(Effis()).fire_context_of("740998", chain_every_day=True))["requests"] == 52
 
 
 def test_a_text_written_from_a_sheet_is_checked_against_it(effis: Effis) -> None:
     sheet = run(facts(effis).fire_context(feature("740998")))
-    faithful = "The fire of 13 September 2026 burnt 67 ha; the FWI of the day was 10.3 (Low)."
+    faithful = "The fire of 13 September 2026 burnt 67 ha; the FWI of the day was 10.3 (low)."
     assert check_text(faithful, sheet) == []
     assert check_text("It burnt 670 ha with an FWI of 55.", sheet) == ["670", "55"]
 
@@ -275,7 +290,7 @@ def test_times_are_written_in_utc_to_the_minute() -> None:
 def test_a_day_can_be_given_as_iso_text(effis: Effis) -> None:
     answer = run(facts(effis).danger(*MATERA, day="2026-11-01"))
     assert answer["days"][0]["day"] == "2026-11-01"
-    assert answer["days"][0]["class"] == "Low"
+    assert answer["days"][0]["class"] == "low"
     assert answer["requests"] == 6
     with pytest.raises(ValueError, match="Invalid isoformat"):
         run(facts(effis).danger(*MATERA, day="tomorrow"))
@@ -313,3 +328,60 @@ def test_the_answer_rules_forbid_inventing_numbers() -> None:
     assert "not an alert" in rules
     assert "Facts.fire_context_of" in rules
     assert effis_client.ANSWER_RULES is ANSWER_RULES
+
+
+# ---------------------------------------------------------------- the raster cache (issue #14)
+
+
+def test_a_day_ahead_is_read_again_once_a_new_run_replaces_it(effis: Effis) -> None:
+    """The cache is keyed by the issue day: yesterday's forecast is not served."""
+    now = [NOW]
+    one = Facts(effis.client(), clock=lambda: now[0])
+    first = run(one.danger(*MATERA))
+    assert first["requests"] == 6
+    now[0] = NOW + timedelta(days=1)
+    again = run(one.danger(*MATERA, day=date(2026, 11, 1)))
+    # 1 Nov is past now, a new run for 2 Nov (lead 1 -> 0) and 3 Nov (2 -> 1)
+    assert again["requests"] == 4
+    assert [d["lead_days"] for d in again["days"]] == [0, 0, 1]
+
+
+def test_the_raster_cache_is_bounded(effis: Effis) -> None:
+    small = Facts(effis.client(), clock=lambda: NOW, max_rasters=2)
+    run(small.danger(*MATERA))
+    assert len(small._rasters) == 2
+    with pytest.raises(ValueError, match="max_rasters"):
+        Facts(effis.client(), max_rasters=0)
+
+
+def test_a_503_is_tried_again(effis: Effis) -> None:
+    from limen_common.http import RetryPolicy
+
+    failures = [httpx.Response(503)]
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        return failures.pop() if failures else effis(request)
+
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    one = Facts(
+        httpx.AsyncClient(transport=httpx.MockTransport(flaky)),
+        clock=lambda: NOW,
+        retry=RetryPolicy(backoff_s=0.5),
+        sleep=sleep,
+    )
+    assert run(one.burnt_areas(bbox=BOX))["fires"] == 6
+    assert waits == [0.5]
+
+
+def test_without_a_policy_a_503_raises(effis: Effis) -> None:
+    one = Facts(
+        httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(503))),
+        clock=lambda: NOW,
+        retry=None,
+    )
+    with pytest.raises(httpx.HTTPStatusError):
+        run(one.burnt_areas(bbox=BOX))

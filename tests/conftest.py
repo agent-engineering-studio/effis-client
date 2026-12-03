@@ -36,7 +36,8 @@ class Effis:
         params = dict(request.url.params)
         self.asked.append(params)
         if params.get("service") == "WFS":
-            return httpx.Response(200, content=self.features(params.get("filter")))
+            body = self.features(params.get("filter"))
+            return httpx.Response(200, content=self.page(body, params))
         day = date.fromisoformat(params["TIME"])
         body = NO_DATA if day in self.missing or day > date(2026, 11, 3) else TIFF
         return httpx.Response(200, content=body, headers={"content-type": "image/tiff"})
@@ -55,6 +56,15 @@ class Effis:
             for f in collection["features"]
             if all(f["properties"].get(name) == value for name, value in equals)
         ]
+        return json.dumps(collection).encode()
+
+    @staticmethod
+    def page(body: bytes, params: dict[str, str]) -> bytes:
+        """One page of the answer, as MapServer cuts it: ``startindex``, ``maxfeatures``."""
+        collection = json.loads(body)
+        first = int(params.get("startindex", "0"))
+        size = int(params.get("maxfeatures", "5000"))
+        collection["features"] = collection["features"][first : first + size]
         return json.dumps(collection).encode()
 
     def client(self) -> httpx.AsyncClient:

@@ -33,6 +33,7 @@ from effis_client import (
     parse_perimeters,
     perimeter_attributes,
     perimeters_params,
+    read_pages,
     where_params,
 )
 
@@ -368,3 +369,123 @@ def test_fetch_where_sends_the_filter_to_effis() -> None:
     result = asyncio.run(call())
     assert result.fetched == 6
     assert len(result.features) == 4
+
+
+# ---------------------------------------------------------------- paging (issue #13)
+
+
+def _capped(features: list[dict[str, Any]], cap: int, *, overlap: int = 0) -> Any:
+    """A server that answers at most ``cap`` features a page; pages may overlap."""
+    asked: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        asked.append(params)
+        first = max(0, int(params.get("startindex", "0")) - overlap)
+        size = min(cap, int(params["maxfeatures"]))
+        page = features[first : first + size]
+        return httpx.Response(200, json={"type": "FeatureCollection", "features": page})
+
+    return handler, asked
+
+
+def _fires(n: int) -> list[dict[str, Any]]:
+    return [
+        {"type": "Feature", "id": str(i), "properties": {"initialdate": f"2026-08-{i + 1:02d}"}}
+        for i in range(n)
+    ]
+
+
+def test_a_server_capped_at_three_loses_no_fire_in_the_window() -> None:
+    handler, asked = _capped(_fires(8), 3)
+
+    async def run() -> Perimeters:
+        async with _client(httpx.MockTransport(handler)) as client:
+            return await fetch_perimeters(
+                client, BBOX, start=date(2026, 8, 7), end=date(2026, 8, 31), max_features=3
+            )
+
+    out = asyncio.run(run())
+    assert out.fetched == 8 and not out.truncated
+    assert [f["id"] for f in out.features] == ["6", "7"]  # in the window, past the first page
+    assert [a["startindex"] for a in asked] == ["0", "3", "6", "9"]
+    assert out.pages == 4
+
+
+def test_overlapping_pages_count_each_fire_once() -> None:
+    """The richer layer answers pages that overlap and come short."""
+    handler, _ = _capped(_fires(7), 3, overlap=1)
+
+    async def run() -> Perimeters:
+        async with _client(httpx.MockTransport(handler)) as client:
+            return await fetch_where(client, {"COMMUNE": "X"}, max_features=3)
+
+    out = asyncio.run(run())
+    assert sorted(int(f["id"]) for f in out.features) == list(range(7))
+    assert out.fetched == 7 and not out.truncated
+
+
+def test_too_many_pages_is_truncated_not_silent() -> None:
+    handler, asked = _capped(_fires(10), 3)
+
+    async def run() -> Perimeters:
+        async with _client(httpx.MockTransport(handler)) as client:
+            return await fetch_perimeters(
+                client,
+                BBOX,
+                start=date(2000, 1, 1),
+                end=date(2030, 1, 1),
+                max_features=3,
+                max_pages=2,
+            )
+
+    out = asyncio.run(run())
+    assert out.truncated and out.fetched == 6 and out.pages == 2
+    assert len(asked) == 2
+
+
+def test_features_without_an_id_are_told_apart_by_their_content() -> None:
+    pages = [
+        b'{"features": [{"properties": {"a": 1}}, {"properties": {"a": 2}}]}',
+        b'{"features": [{"properties": {"a": 2}}]}',
+    ]
+
+    async def get(params: dict[str, str]) -> bytes:
+        return pages[min(int(params["startindex"]) // 2, 1)]
+
+    out = asyncio.run(
+        read_pages(get, {}, start=date(2000, 1, 1), end=date(2030, 1, 1), max_features=2)
+    )
+    assert out.fetched == 2 and out.pages == 2
+
+
+def test_paging_needs_a_page() -> None:
+    async def get(params: dict[str, str]) -> bytes:
+        return b""
+
+    with pytest.raises(ValueError, match="from 1 up"):
+        asyncio.run(read_pages(get, {}, start=date.min, end=date.max, max_pages=0))
+
+
+def test_a_retry_policy_tries_a_503_again() -> None:
+    from limen_common.http import RetryPolicy
+
+    answers = iter([httpx.Response(503), httpx.Response(200, content=BODY), httpx.Response(204)])
+
+    async def run() -> Perimeters:
+        transport = httpx.MockTransport(lambda _: next(answers))
+        async with _client(transport) as client:
+            return await fetch_perimeters(
+                client,
+                BBOX,
+                start=date(2000, 1, 1),
+                end=date(2030, 1, 1),
+                retry=RetryPolicy(retries=2, backoff_s=0.0),
+            )
+
+    assert asyncio.run(run()).fetched == 3
+
+
+def test_a_box_upside_down_is_refused_before_sending() -> None:
+    with pytest.raises(ValueError, match="west <= east"):
+        perimeters_params((16.8, 40.3, 16.5, 40.6))
